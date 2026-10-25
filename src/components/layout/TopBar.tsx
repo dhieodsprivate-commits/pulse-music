@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'motion/react';
-import { ArrowUpLeft, ChevronLeft, ChevronRight, Clock, Keyboard, PictureInPicture2, Search, Settings2, X } from 'lucide-react';
+import { ArrowUpLeft, ChevronDown, ChevronLeft, ChevronRight, Clock, Keyboard, PictureInPicture2, Search, Settings2, X } from 'lucide-react';
 import { api, q } from '../../lib/api';
 import { useLibrary, type Settings } from '../../store/library';
 import { useUI } from '../../store/ui';
@@ -10,6 +10,7 @@ import ElasticSlider from '../rb/ElasticSlider';
 import { Logo } from './Sidebar';
 import { cx } from '../ui/primitives';
 import { desktop, isDesktop } from '../../lib/desktop';
+import type { MiniPrefs } from '../../lib/sync';
 import { AccountButton } from '../overlays/AccountDialog';
 
 function SearchBox() {
@@ -147,7 +148,7 @@ function SearchBox() {
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -4 }}
             transition={{ duration: 0.12 }}
-            className="absolute inset-x-0 top-full z-50 overflow-hidden rounded-b-xl border border-t-0 border-white/20 bg-[rgb(30_29_40/0.94)] py-1.5 shadow-[0_24px_50px_-12px_rgba(0,0,0,0.85)] backdrop-blur-2xl"
+            className="absolute inset-x-0 top-full z-50 overflow-hidden rounded-b-xl border border-t-0 studio-surface border-white/20 bg-[rgb(30_29_40/0.94)] py-1.5 shadow-[0_24px_50px_-12px_rgba(0,0,0,0.85)] backdrop-blur-2xl"
           >
             {list.map((s, i) => (
               <li key={s.text} role="option" aria-selected={i === active}>
@@ -218,33 +219,37 @@ const GLASS_STYLES: { id: Settings['glass']; label: string; hint: string }[] = [
   { id: 'solid', label: 'Solid', hint: 'No transparency' },
 ];
 
+const STUDIO_MODES: { id: Settings['studio']; label: string; hint: string }[] = [
+  { id: 'off', label: 'Off', hint: 'Glass and animated backgrounds' },
+  { id: 'black', label: 'Black', hint: 'Solid black with bias lighting' },
+  { id: 'white', label: 'White', hint: 'Solid white with bias lighting' },
+];
+
+function StudioSettings() {
+  const studio = useLibrary((s) => s.settings.studio);
+  const setSetting = useLibrary((s) => s.setSetting);
+  return (
+    <div className="px-3 pt-1 pb-2">
+      <p className="pt-1 pb-2 text-xs font-semibold tracking-[0.14em] text-ink-3 uppercase">Studio mode</p>
+      <Segmented label="Studio mode" value={studio} options={STUDIO_MODES} onChange={(v) => setSetting('studio', v)} />
+      <p className="px-1 pt-2 text-xs text-ink-3">Solid black or white everywhere, no glass, and heavy bias lighting behind Now playing.</p>
+    </div>
+  );
+}
+
 function GlassSettings() {
   const glass = useLibrary((s) => s.settings.glass);
   const transparency = useLibrary((s) => s.settings.transparency);
+  const studio = useLibrary((s) => s.settings.studio);
   const setSetting = useLibrary((s) => s.setSetting);
   if (!isDesktop) return null;
   return (
     <div className="px-3 pt-1 pb-2">
-      <p className="pt-1 pb-2 text-xs font-semibold tracking-[0.14em] text-ink-3 uppercase">Window glass</p>
-      <div className="grid grid-cols-3 gap-1.5 rounded-2xl bg-black/25 p-1" role="radiogroup" aria-label="Window glass style">
-        {GLASS_STYLES.map((g) => (
-          <button
-            key={g.id}
-            type="button"
-            role="radio"
-            aria-checked={glass === g.id}
-            title={g.hint}
-            onClick={() => setSetting('glass', g.id)}
-            className={cx(
-              'rounded-xl py-2 text-xs font-semibold transition',
-              glass === g.id ? 'bg-white text-black shadow' : 'text-ink-2 hover:bg-white/10 hover:text-ink',
-            )}
-          >
-            {g.label}
-          </button>
-        ))}
+      <div className={cx('transition-opacity', studio !== 'off' && 'pointer-events-none opacity-40')} title={studio !== 'off' ? 'Studio mode is on' : undefined}>
+        <p className="pt-1 pb-2 text-xs font-semibold tracking-[0.14em] text-ink-3 uppercase">Window glass</p>
+        <Segmented label="Window glass style" value={glass} options={GLASS_STYLES} onChange={(v) => setSetting('glass', v)} />
       </div>
-      <div className={cx('mt-3 transition-opacity', glass === 'solid' && 'pointer-events-none opacity-40')}>
+      <div className={cx('mt-3 transition-opacity', (glass === 'solid' || studio !== 'off') && 'pointer-events-none opacity-40')}>
         <div className="mb-1 flex items-center justify-between text-sm">
           <span className="font-medium">Transparency</span>
           <span className="text-xs text-ink-3 tabular-nums">{Math.round(transparency * 100)}%</span>
@@ -259,19 +264,139 @@ function GlassSettings() {
           thickness={6}
           activeThickness={10}
           restOpacity={1}
-          trackColor="rgba(255,255,255,0.14)"
+          trackColor="color-mix(in srgb, var(--color-white) 14%, transparent)"
           rangeColor="var(--accent)"
           ariaLabel="Transparency"
           style={{ width: '100%' }}
         />
       </div>
-      <button
-        type="button"
-        onClick={() => void desktop?.mini()}
-        className="mt-3 flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm glass-chip hover:bg-white/[0.12]"
-      >
-        <PictureInPicture2 className="h-4 w-4 text-ink-2" /> Open mini player
-      </button>
+      <MiniPlayerSettings />
+    </div>
+  );
+}
+
+function Segmented<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: { id: T; label: string; hint?: string }[]; onChange: (v: T) => void }) {
+  return (
+    <div
+      className="grid gap-1.5 rounded-2xl bg-black/25 p-1"
+      style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }}
+      role="radiogroup"
+      aria-label={label}
+    >
+      {options.map((o) => (
+        <button
+          key={o.id}
+          type="button"
+          role="radio"
+          aria-checked={value === o.id}
+          title={o.hint}
+          onClick={() => onChange(o.id)}
+          className={cx(
+            'rounded-xl py-2 text-xs font-semibold transition',
+            value === o.id ? 'bg-white text-black shadow' : 'text-ink-2 hover:bg-white/10 hover:text-ink',
+          )}
+        >
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+const MINI_SIZES: { id: MiniPrefs['size']; label: string; hint: string }[] = [
+  { id: 'compact', label: 'Compact', hint: 'A slim strip with just the essentials' },
+  { id: 'standard', label: 'Standard', hint: 'Artwork, controls and seek bar' },
+  { id: 'large', label: 'Large', hint: 'Big artwork and controls' },
+  { id: 'ipod', label: 'iPod', hint: 'Portrait player with a click wheel — spin it for volume' },
+];
+
+const MINI_LOOKS: { id: MiniPrefs['look']; label: string; hint: string }[] = [
+  { id: 'tinted', label: 'Tinted', hint: 'Glass tinted by the artwork' },
+  { id: 'clear', label: 'Clear', hint: 'Neutral glass' },
+  { id: 'solid', label: 'Solid', hint: 'Opaque dark panel' },
+];
+
+const MINI_TOGGLES: { key: 'onTop' | 'showProgress' | 'showLike' | 'showTime'; label: string }[] = [
+  { key: 'onTop', label: 'Always on top' },
+  { key: 'showProgress', label: 'Progress bar' },
+  { key: 'showLike', label: 'Like button' },
+  { key: 'showTime', label: 'Elapsed time' },
+];
+
+function MiniPlayerSettings() {
+  const [expanded, setExpanded] = useState(false);
+  const mini = useLibrary((s) => s.settings.mini);
+  const setSetting = useLibrary((s) => s.setSetting);
+  const set = <K extends keyof MiniPrefs>(k: K, v: MiniPrefs[K]) => setSetting('mini', { ...mini, [k]: v });
+  return (
+    <div className="mt-3 rounded-2xl glass-chip">
+      <div className="flex items-center">
+        <button
+          type="button"
+          onClick={() => void desktop?.mini()}
+          className="flex min-w-0 flex-1 items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm hover:bg-white/[0.06]"
+        >
+          <PictureInPicture2 className="h-4 w-4 text-ink-2" /> Open mini player
+        </button>
+        <button
+          type="button"
+          aria-label="Customize mini player"
+          aria-expanded={expanded}
+          onClick={() => setExpanded((e) => !e)}
+          className="mr-1 grid h-8 w-8 place-items-center rounded-full text-ink-2 hover:bg-white/10 hover:text-ink"
+        >
+          <ChevronDown className={cx('h-4 w-4 transition-transform', expanded && 'rotate-180')} />
+        </button>
+      </div>
+      {expanded && (
+        <div className="space-y-3 px-3 pt-1 pb-3">
+          <div>
+            <p className="pb-1.5 text-xs text-ink-3">Size</p>
+            <Segmented label="Mini player size" value={mini.size} options={MINI_SIZES} onChange={(v) => set('size', v)} />
+          </div>
+          <div>
+            <p className="pb-1.5 text-xs text-ink-3">Look</p>
+            <Segmented label="Mini player look" value={mini.look} options={MINI_LOOKS} onChange={(v) => set('look', v)} />
+          </div>
+          <div>
+            <div className="mb-1 flex items-center justify-between text-xs">
+              <span className="text-ink-3">Opacity</span>
+              <span className="text-ink-3 tabular-nums">{Math.round(mini.opacity * 100)}%</span>
+            </div>
+            <ElasticSlider
+              value={Math.round(mini.opacity * 100)}
+              startingValue={40}
+              maxValue={100}
+              onChange={(v) => set('opacity', v / 100)}
+              leftIcon={null}
+              rightIcon={null}
+              valuePosition="none"
+              thickness={6}
+              activeThickness={10}
+              restOpacity={1}
+              trackColor="color-mix(in srgb, var(--color-white) 14%, transparent)"
+              rangeColor="var(--accent)"
+              ariaLabel="Mini player opacity"
+              style={{ width: '100%' }}
+            />
+          </div>
+          <div className="-mx-1">
+            {MINI_TOGGLES.map((t) => (
+              <label key={t.key} className="flex cursor-pointer items-center gap-3 rounded-xl px-1 py-1.5">
+                <span className="min-w-0 flex-1 text-sm">{t.label}</span>
+                <SquishSwitch
+                  checked={mini[t.key]}
+                  onChange={(v) => set(t.key, v)}
+                  width={36}
+                  height={22}
+                  trackOnColor="var(--accent)"
+                  ariaLabel={t.label}
+                />
+              </label>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -326,6 +451,7 @@ function SettingsMenu() {
             transition={{ duration: 0.15 }}
             className="glass-strong no-drag absolute top-12 right-0 z-50 max-h-[calc(100vh-120px)] w-80 origin-top-right overflow-y-auto rounded-2xl p-2"
           >
+            <StudioSettings />
             <GlassSettings />
             <p className="px-3 pt-2 pb-1 text-xs font-semibold tracking-[0.14em] text-ink-3 uppercase">Settings</p>
             {SETTINGS.filter((s) => isDesktop || !s.desktopOnly).map((s) => (
@@ -371,7 +497,7 @@ export function TopBar({ scrolled }: { scrolled: boolean }) {
         'app-drag sticky top-0 z-30 flex h-16 items-center gap-3 px-4 transition-[background-color,backdrop-filter,border-color] duration-300 sm:px-8',
         isDesktop && 'sm:pr-[150px]',
         scrolled
-          ? 'border-b border-white/[0.07] bg-[rgb(14_13_20/0.5)] shadow-[inset_0_-1px_0_rgb(255_255_255/0.03)] backdrop-blur-2xl backdrop-saturate-150'
+          ? 'studio-surface border-b border-white/[0.07] bg-[rgb(14_13_20/0.5)] shadow-[inset_0_-1px_0_rgb(255_255_255/0.03)] backdrop-blur-2xl backdrop-saturate-150'
           : 'border-b border-transparent',
       )}
     >

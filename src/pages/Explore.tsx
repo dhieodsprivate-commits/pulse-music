@@ -26,7 +26,7 @@ function MoodGrid({ moods }: { moods: string[] }) {
           borderColor="rgba(255,255,255,0.08)"
           glareOpacity={0.35}
           glareSize={260}
-          className="cursor-pointer transition-transform duration-300 hover:-translate-y-1"
+          className="studio-keep cursor-pointer transition-transform duration-300 hover:-translate-y-1"
         >
           <button
             type="button"

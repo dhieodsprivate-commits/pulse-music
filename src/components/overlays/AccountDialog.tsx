@@ -5,8 +5,10 @@ import { isDesktop } from '../../lib/desktop';
 import { Modal } from './Dialogs';
 import { Artwork } from '../ui/primitives';
 import ShinyText from '../rb/ShinyText';
+import { useShine } from '../../hooks/useAppEffects';
 
 function GoogleSignIn() {
+  const shine = useShine('#9a97ab');
   const busy = useAccount((s) => s.busy);
   const signIn = useAccount((s) => s.signInWithGoogle);
   const [error, setError] = useState<string | null>(null);
@@ -39,7 +41,7 @@ function GoogleSignIn() {
       </button>
       {busy && (
         <p className="mt-4 text-xs text-ink-3">
-          <ShinyText text="Waiting for YouTube Music…" color="#9a97ab" shineColor="#ffffff" speed={2.5} />
+          <ShinyText text="Waiting for YouTube Music…" {...shine} speed={2.5} />
         </p>
       )}
       <p className="mt-6 flex items-start justify-center gap-2 text-left text-xs text-ink-3">

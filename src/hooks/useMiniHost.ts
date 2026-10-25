@@ -17,11 +17,14 @@ export function useMiniHost() {
       const track = p.queue[p.index]?.track ?? null;
       const palette = useUI.getState().palette;
       return {
+        prefs: useLibrary.getState().settings.mini,
+        studio: useLibrary.getState().settings.studio,
         track,
         isPlaying: p.isPlaying,
         currentTime: p.currentTime,
         duration: p.duration,
         liked: track ? useLibrary.getState().isLiked(track.id) : false,
+        volume: p.muted ? 0 : p.volume,
         accent: palette.accent,
         colors: palette.colors,
       };
@@ -49,12 +52,20 @@ export function useMiniHost() {
         case 'seek':
           p.seek(m.command.value);
           break;
+        case 'volume':
+          p.setVolume(m.command.value);
+          break;
         case 'open-main':
           void desktop?.focusMain();
           break;
       }
       publish(true);
     });
+
+    function syncWindow() {
+      const { size, opacity, onTop } = useLibrary.getState().settings.mini;
+      void desktop?.miniWindow({ size, opacity, onTop });
+    }
 
     // Throttled to ~4 updates/s — the mini window interpolates in between.
     function publish(now = false) {
@@ -69,9 +80,15 @@ export function useMiniHost() {
 
     const unsubs = [
       usePlayer.subscribe(() => publish()),
-      useLibrary.subscribe((s, prev) => s.likes !== prev.likes && publish(true)),
+      useLibrary.subscribe((s, prev) => (s.likes !== prev.likes || s.settings.studio !== prev.settings.studio) && publish(true)),
+      useLibrary.subscribe((s, prev) => {
+        if (s.settings.mini === prev.settings.mini) return;
+        syncWindow();
+        publish(true);
+      }),
       useUI.subscribe((s, prev) => s.palette !== prev.palette && publish(true)),
     ];
+    syncWindow();
     publish(true);
     return () => {
       clearTimeout(timer);

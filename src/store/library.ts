@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import type { Collection, Item, QueueSource, Track } from '../lib/types';
+import { DEFAULT_MINI, type MiniPrefs } from '../lib/sync';
 
 export interface UserPlaylist {
   id: string;
@@ -35,6 +36,10 @@ export interface Settings {
   transparency: number;
   /** Desktop app only: keep the app visible through Now Playing instead of just the desktop. */
   appBehindNowPlaying: boolean;
+  /** Studio mode: the whole app goes solid black or white (no glass) with heavy bias lighting in Now Playing. */
+  studio: 'off' | 'black' | 'white';
+  /** Desktop app only: mini player layout, look and window behavior. */
+  mini: MiniPrefs;
 }
 
 interface LibraryState {
@@ -94,7 +99,7 @@ export const useLibrary = create<LibraryState>()(
       pins: [],
       searches: [],
       listenedSeconds: 0,
-      settings: { autoplay: true, videoMode: false, motionBackgrounds: true, sparks: true, grain: true, glass: 'acrylic', transparency: 0.55, appBehindNowPlaying: false },
+      settings: { autoplay: true, videoMode: false, motionBackgrounds: true, sparks: true, grain: true, glass: 'acrylic', transparency: 0.55, appBehindNowPlaying: false, studio: 'off', mini: DEFAULT_MINI },
 
       isLiked: (id) => get().likes.some((t) => t.id === id),
       toggleLike: (t) => {
@@ -218,7 +223,8 @@ export const useLibrary = create<LibraryState>()(
       }),
       merge: (persisted, current) => {
         const p = (persisted ?? {}) as Partial<LibraryState>;
-        return { ...current, ...p, settings: { ...current.settings, ...(p.settings ?? {}) } };
+        const settings = { ...current.settings, ...(p.settings ?? {}) };
+        return { ...current, ...p, settings: { ...settings, mini: { ...current.settings.mini, ...(p.settings?.mini ?? {}) } } };
       },
     },
   ),

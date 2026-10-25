@@ -78,8 +78,8 @@ export function Sidebar() {
           color="var(--accent)"
           radius={14}
           duration={5}
-          backgroundColor="rgba(255,255,255,0.06)"
-          textColor="#f4f3f8"
+          backgroundColor="color-mix(in srgb, var(--color-white) 6%, transparent)"
+          textColor="var(--color-ink)"
           style={{ width: '100%' }}
         >
           <span className="flex items-center justify-center gap-2 py-0.5 text-sm font-semibold">

@@ -8,6 +8,7 @@ contextBridge.exposeInMainWorld('pulse', {
   setMaterial: (m) => ipcRenderer.invoke('pulse:set-material', m),
   setTitleBar: (opts) => ipcRenderer.invoke('pulse:title-bar', opts),
   mini: (show) => ipcRenderer.invoke('pulse:mini', show),
+  miniWindow: (prefs) => ipcRenderer.invoke('pulse:mini-window', prefs),
   focusMain: () => ipcRenderer.invoke('pulse:focus-main'),
   googleLogin: () => ipcRenderer.invoke('pulse:google-login'),
   googleLogout: () => ipcRenderer.invoke('pulse:google-logout'),

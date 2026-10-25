@@ -5,8 +5,9 @@ import { ChevronDown, Disc3, MoreHorizontal, MonitorPlay, Music } from 'lucide-r
 import { usePlayer, useCurrentTrack } from '../../store/player';
 import { useUI, type NowPlayingTab } from '../../store/ui';
 import { useLibrary } from '../../store/library';
-import { useTweenedColors } from '../../hooks/useAppEffects';
+import { useMotionBackgrounds, usePillColors, useShine, useStudio, useTweenedColors } from '../../hooks/useAppEffects';
 import { formatTime, sized } from '../../lib/format';
+import { lightTint } from '../../lib/color';
 import Grainient from '../rb/Grainient';
 import TiltedCard from '../rb/TiltedCard';
 import DecryptedText from '../rb/DecryptedText';
@@ -36,6 +37,113 @@ function VideoSlot() {
   return <div ref={ref} className="aspect-video w-full rounded-2xl bg-black/60 shadow-[0_30px_80px_-20px_rgba(0,0,0,0.9)]" />;
 }
 
+/** Fades the far wash out radially, so the light falls off like it does on a real wall. */
+const FALLOFF = 'radial-gradient(closest-side, #000 25%, transparent 100%)';
+
+/** Bias-light layers, far to near: room wash, LED-strip halo, hot edge. They draw the lightTint()ed artwork. */
+const BIAS_LAYERS = {
+  black: [
+    { inset: '-70%', filter: 'blur(110px) saturate(1.6) brightness(1.35)', opacity: 1, mask: FALLOFF },
+    { inset: '-24%', filter: 'blur(56px) saturate(1.7) brightness(1.5)', opacity: 1, mask: undefined },
+    { inset: '-7%', filter: 'blur(22px) saturate(1.5) brightness(1.5)', opacity: 0.9, mask: undefined },
+  ],
+  white: [
+    { inset: '-70%', filter: 'blur(110px) saturate(1.4)', opacity: 0.9, mask: FALLOFF },
+    { inset: '-24%', filter: 'blur(56px) saturate(1.5)', opacity: 1, mask: undefined },
+    { inset: '-7%', filter: 'blur(22px) saturate(1.5)', opacity: 0.85, mask: undefined },
+  ],
+} as const;
+
+/**
+ * Studio-mode bias lighting: like LED strips behind a TV, each edge of the
+ * artwork throws its own color far onto the "wall" — added as light on black,
+ * tinting the wall on white. Painted in the background layer (so the scrolling
+ * content never clips it) and kept glued to the artwork's box.
+ */
+function BiasLight({ target, src, playing, mode }: { target: HTMLElement | null; src?: string; playing: boolean; mode: 'black' | 'white' }) {
+  const box = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!target) return;
+    let raf = 0;
+    let last = '';
+    const follow = () => {
+      const el = box.current;
+      const parent = el?.offsetParent;
+      if (el && parent) {
+        const r = target.getBoundingClientRect();
+        const p = parent.getBoundingClientRect();
+        const key = `${r.left - p.left}|${r.top - p.top}|${r.width}|${r.height}`;
+        if (key !== last) {
+          last = key;
+          Object.assign(el.style, {
+            transform: `translate3d(${r.left - p.left}px, ${r.top - p.top}px, 0)`,
+            width: `${r.width}px`,
+            height: `${r.height}px`,
+          });
+        }
+      }
+      raf = requestAnimationFrame(follow);
+    };
+    follow();
+    return () => cancelAnimationFrame(raf);
+  }, [target]);
+
+  // Same-origin relay: immune to the image CDN's rate limiting (and readable for lightTint).
+  const relay = src ? `/api/art?u=${encodeURIComponent(sized(src, 226) ?? src)}` : undefined;
+  const [tinted, setTinted] = useState<{ from: string; url?: string }>();
+  useEffect(() => {
+    if (!relay) return;
+    let alive = true;
+    void lightTint(relay, mode).then((url) => alive && setTinted({ from: `${mode}|${relay}`, url: url ?? relay }));
+    return () => {
+      alive = false;
+    };
+  }, [mode, relay]);
+  const art = tinted && tinted.from === `${mode}|${relay}` ? tinted.url : undefined;
+  return (
+    <div
+      ref={box}
+      aria-hidden
+      className="absolute top-0 left-0 transition-opacity duration-1000 will-change-transform"
+      style={{ opacity: target && art ? (playing ? 1 : 0.75) : 0 }}
+    >
+      <AnimatePresence initial={false}>
+        {art && (
+          <motion.div
+            key={art}
+            className="absolute inset-0"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 1.4, ease: 'easeInOut' }}
+          >
+            {BIAS_LAYERS[mode].map((l) => (
+              <img
+                key={l.inset}
+                src={art}
+                alt=""
+                draggable={false}
+                className="absolute max-w-none object-cover"
+                style={{
+                  inset: l.inset,
+                  width: `calc(100% - 2 * ${l.inset})`,
+                  height: `calc(100% - 2 * ${l.inset})`,
+                  filter: l.filter,
+                  opacity: l.opacity,
+                  maskImage: l.mask,
+                  WebkitMaskImage: l.mask,
+                  mixBlendMode: mode === 'black' ? 'screen' : 'multiply',
+                }}
+              />
+            ))}
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}
+
 function ArtBack() {
   const track = useCurrentTrack();
   const source = usePlayer((s) => s.source);
@@ -51,7 +159,7 @@ function ArtBack() {
     ['Playing from', source?.title ?? '—'],
   ];
   return (
-    <div className="absolute inset-0 flex flex-col justify-between bg-[linear-gradient(160deg,var(--tint-1),var(--tint-deep))] p-6 sm:p-8">
+    <div className="studio-keep absolute inset-0 flex flex-col justify-between bg-[linear-gradient(160deg,var(--tint-1),var(--tint-deep))] p-6 sm:p-8">
       <div>
         <p className="text-[11px] font-semibold tracking-[0.2em] text-white/60 uppercase">Track details</p>
         <p className="mt-2 line-clamp-2 font-display text-2xl font-bold">{track.title}</p>
@@ -80,6 +188,8 @@ export function NowPlaying() {
 }
 
 function NowPlayingView() {
+  const pill = usePillColors();
+  const shine = useShine('#e7e5ef');
   // Keep showing the last track while the exit animation runs after the queue empties.
   const live = useCurrentTrack();
   const lastTrack = useRef(live);
@@ -99,6 +209,10 @@ function NowPlayingView() {
   const panelRef = useRef<HTMLDivElement>(null);
   const [flipped, setFlipped] = useState(false);
   const video = settings.videoMode;
+  const studio = useStudio();
+  const motionBg = useMotionBackgrounds();
+  // The artwork / video box the bias light follows.
+  const [lightTarget, setLightTarget] = useState<HTMLDivElement | null>(null);
 
   useEffect(() => setFlipped(false), [track.id]);
   useEffect(() => {
@@ -114,7 +228,7 @@ function NowPlayingView() {
     <motion.div
       className="fixed inset-0 z-50 flex flex-col overflow-hidden"
       // Follows the Transparency setting: at 100% only the window's own glass remains.
-      style={{ background: 'rgb(7 7 11 / max(0, calc(1 - var(--see) * 1.2)))' }}
+      style={{ background: studio !== 'off' ? 'var(--studio-bg)' : 'rgb(7 7 11 / max(0, calc(1 - var(--see) * 1.2)))' }}
       initial={{ y: '100%', borderRadius: 32 }}
       animate={{ y: 0, borderRadius: 0 }}
       exit={{ y: '100%', borderRadius: 32 }}
@@ -123,9 +237,14 @@ function NowPlayingView() {
       aria-modal="true"
       aria-label="Now playing"
     >
-      {/* Living background tinted by the artwork. */}
+      {studio !== 'off' ? (
+        <div className="pointer-events-none absolute inset-0 overflow-hidden">
+          <BiasLight target={lightTarget} src={track.thumbnail} playing={isPlaying} mode={studio} />
+        </div>
+      ) : (
+      /* Living background tinted by the artwork. */
       <div className="pointer-events-none absolute inset-0" style={{ opacity: 'calc(1 - var(--see) * 0.9)' }}>
-        {settings.motionBackgrounds ? (
+        {motionBg ? (
           <Grainient
             colors={colors}
             speed={isPlaying ? 0.6 : 0.15}
@@ -144,6 +263,7 @@ function NowPlayingView() {
         <div className="absolute inset-0 bg-[radial-gradient(120%_90%_at_30%_40%,rgba(0,0,0,0.25),rgba(0,0,0,0.78))]" />
         {settings.grain && <Noise opacity={0.05} fps={12} />}
       </div>
+      )}
 
       <header
         className={cx(
@@ -159,8 +279,7 @@ function NowPlayingView() {
           <ShinyText
             text={source?.title ?? 'Your queue'}
             className="block truncate text-sm font-semibold"
-            color="#e7e5ef"
-            shineColor="#ffffff"
+            {...shine}
             speed={3.5}
           />
         </div>
@@ -203,9 +322,11 @@ function NowPlayingView() {
         <section className="flex min-h-0 flex-col items-center justify-center gap-6 px-6 pt-4 pb-8 sm:px-10 lg:pb-10">
           <div className="flex w-full max-w-[min(480px,46vh)] shrink items-center justify-center lg:max-w-[min(500px,calc(100vh-460px))]">
             {video ? (
-              <VideoSlot />
+              <div ref={setLightTarget} className="w-full">
+                <VideoSlot />
+              </div>
             ) : (
-              <div className="relative aspect-square w-full">
+              <div ref={setLightTarget} className="relative aspect-square w-full">
                 <TiltedCard
                   key={track.id}
                   imageSrc={sized(track.thumbnail, 544)}
@@ -219,7 +340,7 @@ function NowPlayingView() {
                   showTooltip={false}
                   radius={22}
                   glare={0.35}
-                  shadow={0.7}
+                  shadow={studio === 'white' ? 0.25 : 0.7}
                   floating={isPlaying}
                   gyroscope={false}
                   flipped={flipped}
@@ -241,7 +362,7 @@ function NowPlayingView() {
                       fontWeight={700}
                       letterSpacing={2}
                       spinDuration={22}
-                      color="rgba(255,255,255,0.85)"
+                      color="color-mix(in srgb, var(--color-white) 85%, transparent)"
                     >
                       <Disc3 className={cx('h-7 w-7 text-accent', isPlaying && 'animate-[spin_4s_linear_infinite]')} />
                     </CircularText>
@@ -315,8 +436,7 @@ function NowPlayingView() {
               activeIndex={TABS.findIndex((t) => t.id === tab)}
               onChange={(i) => setTab(TABS[i].id)}
               size="sm"
-              color="#ffffff"
-              activeTextColor="#0b0b10"
+              {...pill}
             />
           </div>
           <div ref={panelRef} className="no-scrollbar min-h-0 flex-1 overflow-y-auto [mask-image:linear-gradient(to_bottom,transparent,black_24px,black_calc(100%-48px),transparent)]">

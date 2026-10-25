@@ -1,6 +1,8 @@
 /**
- * Extracts a small, display-ready palette from artwork. Album art CDNs send
- * `Access-Control-Allow-Origin: *`, so the canvas stays untainted.
+ * Extracts a small, display-ready palette from artwork. Pixels are read from
+ * the local server's same-origin artwork relay: Google's CDN answers browser
+ * CORS image requests with a 429 page when it rate-limits, which would leave
+ * every track on the default palette.
  */
 import { sized } from './format';
 
@@ -46,12 +48,65 @@ const hsl = (h: number, s: number, l: number) =>
 function loadImage(src: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const img = new Image();
-    img.crossOrigin = 'anonymous';
     img.decoding = 'async';
     img.onload = () => resolve(img);
     img.onerror = () => reject(new Error('image failed'));
     img.src = src;
   });
+}
+
+function hslToRgb(h: number, s: number, l: number): RGB {
+  const k = (n: number) => (n + h / 30) % 12;
+  const a = s * Math.min(l, 1 - l);
+  const f = (n: number) => l - a * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1));
+  return [f(0) * 255, f(8) * 255, f(4) * 255];
+}
+
+const tintCache = new Map<string, string>();
+
+/**
+ * Turns artwork into colored "light" for bias lighting. Colorful pixels are
+ * pushed to a vivid mid lightness so even a dark cover throws its colors hard.
+ * - black wall (screened on): neutral pixels keep their own lightness, so
+ *   white areas glow white and black areas stay dark.
+ * - white wall (multiplied on): neutral pixels fade to near-white, so the
+ *   result tints without the muddy gray a dark cover would otherwise leave.
+ */
+export async function lightTint(src: string, wall: 'black' | 'white'): Promise<string | undefined> {
+  const key = `${wall}|${src}`;
+  const hit = tintCache.get(key);
+  if (hit) return hit;
+  try {
+    const img = await loadImage(src);
+    const size = 64;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    if (!ctx) return undefined;
+    ctx.drawImage(img, 0, 0, size, size);
+    const frame = ctx.getImageData(0, 0, size, size);
+    const { data } = frame;
+    for (let i = 0; i < data.length; i += 4) {
+      const r = data[i];
+      const g = data[i + 1];
+      const b = data[i + 2];
+      const chroma = (Math.max(r, g, b) - Math.min(r, g, b)) / 255;
+      const vivid = Math.min(1, chroma * 3);
+      const [h, s, l] = rgbToHsl([r, g, b]);
+      const light = wall === 'white' ? 0.97 - 0.47 * vivid : l * (1 - vivid) + 0.58 * vivid;
+      const [nr, ng, nb] = hslToRgb(h, Math.min(1, s * 1.3 + 0.2) * vivid, light);
+      data[i] = nr;
+      data[i + 1] = ng;
+      data[i + 2] = nb;
+    }
+    ctx.putImageData(frame, 0, 0);
+    const url = canvas.toDataURL('image/png');
+    tintCache.set(key, url);
+    return url;
+  } catch {
+    return undefined;
+  }
 }
 
 export async function extractPalette(src: string | undefined): Promise<Palette> {
@@ -60,7 +115,8 @@ export async function extractPalette(src: string | undefined): Promise<Palette> 
   if (hit) return hit;
   try {
     // A small, CDN-cached variant is plenty for a 40×40 color sample.
-    const img = await loadImage(sized(src, 120) ?? src);
+    const small = sized(src, 120) ?? src;
+    const img = await loadImage(/^https:/.test(small) ? `/api/art?u=${encodeURIComponent(small)}` : small);
     const size = 40;
     const canvas = document.createElement('canvas');
     canvas.width = size;

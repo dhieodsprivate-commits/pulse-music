@@ -50,7 +50,7 @@ export function SeekBar({ className, showTimes = true, big = false }: { classNam
           maxStretch={24}
           restOpacity={1}
           thumb
-          trackColor="rgba(255,255,255,0.12)"
+          trackColor="color-mix(in srgb, var(--color-white) 12%, transparent)"
           rangeColor="var(--accent)"
           thumbColor="#fff"
           ariaLabel="Seek"
@@ -88,7 +88,7 @@ export function VolumeControl({ className, width = 120 }: { className?: string; 
         maxStretch={20}
         wheel
         restOpacity={1}
-        trackColor="rgba(255,255,255,0.14)"
+        trackColor="color-mix(in srgb, var(--color-white) 14%, transparent)"
         rangeColor="#ffffff"
         ariaLabel="Volume"
         style={{ width }}

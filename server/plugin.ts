@@ -230,10 +230,46 @@ function send(res: ServerResponse, status: number, body: unknown) {
   res.end(json);
 }
 
+const ART_HOSTS = /(^|\.)(googleusercontent\.com|ggpht\.com|ytimg\.com)$/;
+const ART_MAX_BYTES = 2_000_000;
+const artCache = new Map<string, { type: string; body: Buffer }>();
+
+/**
+ * Relays artwork through this server so the UI can read its pixels (for the
+ * dynamic theme) same-origin. Google's image CDN rate-limits browsers' CORS
+ * image requests with an HTML 429 page, which would otherwise leave every
+ * track on the default palette.
+ */
+async function art(u: string | null, res: ServerResponse) {
+  let src: URL;
+  try {
+    src = new URL(u ?? '');
+  } catch {
+    return send(res, 400, { error: 'Invalid url' });
+  }
+  if (src.protocol !== 'https:' || !ART_HOSTS.test(src.hostname)) return send(res, 400, { error: 'Unsupported host' });
+  let hit = artCache.get(src.href);
+  if (!hit) {
+    const upstream = await fetch(src, { signal: AbortSignal.timeout(10_000) }).catch(() => null);
+    const type = upstream?.headers.get('content-type') ?? '';
+    if (!upstream?.ok || !type.startsWith('image/')) return send(res, 502, { error: `Artwork unavailable (${upstream?.status ?? 'network'})` });
+    const body = Buffer.from(await upstream.arrayBuffer());
+    if (body.length > ART_MAX_BYTES) return send(res, 502, { error: 'Artwork too large' });
+    hit = { type, body };
+    artCache.set(src.href, hit);
+    if (artCache.size > 300) artCache.delete(artCache.keys().next().value!);
+  }
+  res.statusCode = 200;
+  res.setHeader('Content-Type', hit.type);
+  res.setHeader('Cache-Control', 'public, max-age=86400');
+  res.end(hit.body);
+}
+
 async function handle(req: IncomingMessage, res: ServerResponse, next: () => void) {
   const url = new URL(req.url ?? '/', 'http://localhost');
   if (!url.pathname.startsWith('/api/')) return next();
   const path = url.pathname.slice(4);
+  if (req.method === 'GET' && path === '/art') return art(url.searchParams.get('u'), res);
 
   if (req.method === 'POST') {
     if (!sameOrigin(req)) return send(res, 403, { error: 'Forbidden' });

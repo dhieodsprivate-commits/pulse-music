@@ -188,6 +188,41 @@ function createWindow() {
   return win;
 }
 
+const MINI_SIZES = { compact: [360, 72], standard: [380, 132], large: [460, 184], ipod: [240, 412] };
+
+function miniPrefs() {
+  const p = readState().miniWindow ?? {};
+  const opacity = Number(p.opacity);
+  return {
+    size: Object.hasOwn(MINI_SIZES, p.size) ? p.size : 'standard',
+    opacity: Number.isFinite(opacity) ? Math.min(1, Math.max(0.4, opacity)) : 1,
+    onTop: p.onTop !== false,
+  };
+}
+
+/** Applies size / opacity / stacking to the open mini window, growing away from the nearest screen corner. */
+function applyMiniPrefs() {
+  if (!mini || mini.isDestroyed()) return;
+  const { size, opacity, onTop } = miniPrefs();
+  const [width, height] = MINI_SIZES[size];
+  const b = mini.getBounds();
+  const work = screen.getDisplayMatching(b).workArea;
+  const right = b.x + b.width / 2 > work.x + work.width / 2;
+  const bottom = b.y + b.height / 2 > work.y + work.height / 2;
+  const x = right ? b.x + b.width - width : b.x;
+  const y = bottom ? b.y + b.height - height : b.y;
+  mini.setBounds({
+    width,
+    height,
+    x: Math.min(Math.max(x, work.x), work.x + work.width - width),
+    y: Math.min(Math.max(y, work.y), work.y + work.height - height),
+  });
+  mini.setOpacity(opacity);
+  mini.setAlwaysOnTop(onTop, 'floating');
+  // Not pinned on top, it can hide behind other windows: give it a taskbar button.
+  mini.setSkipTaskbar(onTop);
+}
+
 function openMini() {
   if (mini && !mini.isDestroyed()) {
     mini.show();
@@ -196,17 +231,19 @@ function openMini() {
   }
   const area = screen.getPrimaryDisplay().workArea;
   const saved = readState().miniBounds;
+  const { size, onTop } = miniPrefs();
+  const [width, height] = MINI_SIZES[size];
   mini = new BrowserWindow({
-    width: 380,
-    height: 132,
-    x: saved?.x ?? area.x + area.width - 400,
-    y: saved?.y ?? area.y + area.height - 152,
+    width,
+    height,
+    x: saved?.x ?? area.x + area.width - width - 20,
+    y: saved?.y ?? area.y + area.height - height - 20,
     resizable: false,
     maximizable: false,
     minimizable: false,
     fullscreenable: false,
-    skipTaskbar: true,
-    alwaysOnTop: true,
+    skipTaskbar: onTop,
+    alwaysOnTop: onTop,
     frame: false,
     show: false,
     backgroundColor: '#00000000',
@@ -214,7 +251,7 @@ function openMini() {
     roundedCorners: true,
     webPreferences: { preload: path.join(here, 'preload.cjs'), contextIsolation: true, sandbox: true },
   });
-  mini.setAlwaysOnTop(true, 'floating');
+  applyMiniPrefs();
   mini.loadURL(`${ORIGIN}/mini`);
   mini.once('ready-to-show', () => mini.show());
   mini.on('moved', () => writeState({ miniBounds: mini.getBounds() }));
@@ -345,6 +382,11 @@ ipcMain.handle('pulse:title-bar', (_e, opts) => {
 ipcMain.handle('pulse:mini', (_e, show) => {
   if (show === false) mini?.close();
   else openMini();
+});
+ipcMain.handle('pulse:mini-window', (_e, prefs) => {
+  const { size, opacity, onTop } = prefs ?? {};
+  writeState({ miniWindow: { size, opacity, onTop } });
+  applyMiniPrefs();
 });
 ipcMain.handle('pulse:google-login', () => googleLogin());
 ipcMain.handle('pulse:google-logout', async () => {

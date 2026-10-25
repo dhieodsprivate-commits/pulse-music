@@ -9,10 +9,10 @@ import { useLibrary } from '../store/library';
 import { usePlayer, useCurrentTrack } from '../store/player';
 import { useUI } from '../store/ui';
 import { useAccount } from '../store/account';
-import { useTweenedColors } from '../hooks/useAppEffects';
+import { useMotionBackgrounds, useStudio, useTweenedColors } from '../hooks/useAppEffects';
 import { Shelf, SectionShelf, ShelfSkeleton } from '../components/media/Shelf';
 import { BecauseHeader, EmptyTaste, MixedForYou, QuickPicks, SpeedDial } from '../components/home/HomeSections';
-import { ErrorState, Pill, Skeleton } from '../components/ui/primitives';
+import { ErrorState, Pill, Skeleton, cx } from '../components/ui/primitives';
 import SplitText from '../components/rb/SplitText';
 import RotatingText from '../components/rb/RotatingText';
 
@@ -21,7 +21,8 @@ const VIBES = ['late nights', 'deep focus', 'the commute', 'feeling good', 'your
 function Hero() {
   const palette = useUI((s) => s.palette);
   const colors = useTweenedColors(palette.colors.slice(0, 3));
-  const motionBg = useLibrary((s) => s.settings.motionBackgrounds);
+  const motionBg = useMotionBackgrounds();
+  const studio = useStudio();
   const likes = useLibrary((s) => s.likes);
   const trackStats = useLibrary((s) => s.trackStats);
   const current = useCurrentTrack();
@@ -31,7 +32,12 @@ function Hero() {
 
   return (
     <section className="relative isolate -mx-4 -mt-16 mb-10 overflow-hidden px-4 pt-24 pb-10 sm:-mx-8 sm:px-8 sm:pt-28 sm:pb-12">
-      <div className="pointer-events-none absolute inset-0 -z-10 [mask-image:linear-gradient(to_bottom,black_45%,transparent)]">
+      <div
+        className={cx(
+          'pointer-events-none absolute inset-0 -z-10 [mask-image:linear-gradient(to_bottom,black_45%,transparent)]',
+          studio !== 'off' && 'hidden',
+        )}
+      >
         {/* Aurora rendered washed-out white in Electron; the palette gradient is reliable. */}
         <div
           className="h-full w-full transition-[background] duration-1000"

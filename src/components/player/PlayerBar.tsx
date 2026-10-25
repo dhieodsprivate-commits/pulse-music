@@ -29,7 +29,7 @@ export function PlayerBar() {
     >
       {/* Ambient glow from the current artwork. */}
       <div
-        className="pointer-events-none absolute inset-0 -z-10 opacity-60 transition-[background] duration-700"
+        className="studio-hide pointer-events-none absolute inset-0 -z-10 opacity-60 transition-[background] duration-700"
         style={{
           background: track
             ? 'radial-gradient(60% 140% at 12% 100%, color-mix(in srgb, var(--tint-1) 30%, transparent), transparent 70%)'
@@ -140,7 +140,7 @@ export function MiniPlayer() {
   return (
     <div className="glass relative mx-2 mb-2 overflow-hidden rounded-2xl border border-white/10 shadow-2xl md:hidden">
       <div
-        className="pointer-events-none absolute inset-0 -z-10 opacity-70"
+        className="studio-hide pointer-events-none absolute inset-0 -z-10 opacity-70"
         style={{ background: 'linear-gradient(90deg, color-mix(in srgb, var(--tint-1) 45%, transparent), transparent)' }}
       />
       <div className="flex items-center gap-3 p-2">

@@ -6,6 +6,7 @@ import { useUI } from '../../store/ui';
 import { useLibrary } from '../../store/library';
 import { sized } from '../../lib/format';
 import { isDesktop } from '../../lib/desktop';
+import { useStudio } from '../../hooks/useAppEffects';
 
 /** Each area of the app has its own light; pages with artwork override it. */
 const ROUTE_SCENES: { test: RegExp; key: string; colors: string[] }[] = [
@@ -51,6 +52,7 @@ export function AmbientBackdrop() {
   const nowPlaying = useUI((s) => s.nowPlaying);
   const motionOn = useLibrary((s) => s.settings.motionBackgrounds);
   const appBehind = useLibrary((s) => s.settings.appBehindNowPlaying);
+  const studio = useStudio();
 
   const { key, colors, art, artStrength } = useMemo(() => {
     if (scene) return { key: `page:${scene.key}:${scene.colors.join()}`, colors: scene.colors, art: scene.art, artStrength: 0.7 };
@@ -59,8 +61,11 @@ export function AmbientBackdrop() {
     return { key: `track:${palette.colors.join()}`, colors: palette.colors, art: track?.thumbnail, artStrength: 0.62 };
   }, [scene, pathname, palette, track?.thumbnail]);
 
-  const shown = usePreloaded(sized(art, 226));
+  const shown = usePreloaded(studio === 'off' ? sized(art, 226) : undefined);
   const [c1, c2, c3] = colors;
+
+  // Studio mode: a plain solid backdrop — the light show lives in Now Playing.
+  if (studio !== 'off') return <div className="pointer-events-none fixed inset-0 -z-10 bg-[var(--studio-bg)]" aria-hidden="true" />;
 
   return (
     <div

@@ -1,3 +1,5 @@
+import type { MiniPrefs } from './sync';
+
 /** Bridge to the Electron shell (undefined when running in a normal browser). */
 export type GlassMaterial = 'acrylic' | 'mica' | 'none';
 
@@ -8,6 +10,8 @@ interface PulseBridge {
   setMaterial: (m: GlassMaterial) => Promise<GlassMaterial>;
   setTitleBar: (opts: { symbolColor?: string }) => Promise<void>;
   mini: (show?: boolean) => Promise<void>;
+  /** Sizes and layers the mini player window (applied now if it's open, and on every open). */
+  miniWindow: (prefs: Pick<MiniPrefs, 'size' | 'opacity' | 'onTop'>) => Promise<void>;
   focusMain: () => Promise<void>;
   /** Opens Google's sign-in in an isolated window; resolves once YouTube Music accepts it. */
   googleLogin: () => Promise<{ ok: boolean; error?: string; account?: { name: string; handle?: string; photo?: string } | null }>;

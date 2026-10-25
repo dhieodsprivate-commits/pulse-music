@@ -5,12 +5,41 @@
  */
 import type { Track } from './types';
 
+/** How the desktop mini player looks and behaves (edited in Settings). */
+export interface MiniPrefs {
+  /** A slim strip, the default card, a card with big artwork, or a portrait iPod with a click wheel. */
+  size: 'compact' | 'standard' | 'large' | 'ipod';
+  /** Glass tinted by the artwork, neutral glass, or an opaque panel. */
+  look: 'tinted' | 'clear' | 'solid';
+  /** Whole-window opacity, 0.4–1. */
+  opacity: number;
+  onTop: boolean;
+  showProgress: boolean;
+  showLike: boolean;
+  showTime: boolean;
+}
+
+export const DEFAULT_MINI: MiniPrefs = {
+  size: 'standard',
+  look: 'tinted',
+  opacity: 1,
+  onTop: true,
+  showProgress: true,
+  showLike: true,
+  showTime: true,
+};
+
 export interface MiniState {
+  prefs: MiniPrefs;
+  /** Studio mode: the mini player goes solid black / white too. */
+  studio: 'off' | 'black' | 'white';
   track: Track | null;
   isPlaying: boolean;
   currentTime: number;
   duration: number;
   liked: boolean;
+  /** Effective volume, 0–100 (0 while muted). */
+  volume: number;
   accent: string;
   colors: string[];
 }
@@ -22,6 +51,7 @@ export type MiniCommand =
   | { cmd: 'prev' }
   | { cmd: 'like' }
   | { cmd: 'seek'; value: number }
+  | { cmd: 'volume'; value: number }
   | { cmd: 'open-main' };
 
 type Message = { type: 'state'; state: MiniState } | { type: 'command'; command: MiniCommand };

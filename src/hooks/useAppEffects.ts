@@ -28,21 +28,44 @@ export function useDynamicTheme() {
   }, [track?.thumbnail, track, setPalette]);
 }
 
+/** Studio mode is on (solid black/white, no glass, no animated backgrounds). */
+export const useStudio = () => useLibrary((s) => s.settings.studio);
+
+/** Animated WebGL backgrounds, unless Studio mode asks for solid surfaces. */
+export const useMotionBackgrounds = () => useLibrary((s) => s.settings.motionBackgrounds && s.settings.studio === 'off');
+
+/** GooeyNav pill colors (it draws with WebGL, so CSS variables can't follow the theme for it). */
+export function usePillColors() {
+  return useStudio() === 'white'
+    ? ({ theme: 'light', color: '#0b0b10', activeTextColor: '#ffffff' } as const)
+    : ({ theme: 'dark', color: '#ffffff', activeTextColor: '#0b0b10' } as const);
+}
+
+/** ShinyText colors (it parses literal colors): `color` on dark themes, dark ink on white. */
+export function useShine(color: string) {
+  return useStudio() === 'white' ? { color: '#3a3845', shineColor: '#000000' } : { color, shineColor: '#ffffff' };
+}
+
 /** Desktop app: applies the window glass material and how see-through the UI is. */
 export function useDesktopGlass() {
   const glass = useLibrary((s) => s.settings.glass);
   const transparency = useLibrary((s) => s.settings.transparency);
+  const studio = useStudio();
   useEffect(() => {
     const root = document.documentElement;
+    if (studio === 'off') delete root.dataset.studio;
+    else root.dataset.studio = studio;
     if (!desktop) {
       root.style.setProperty('--see', '0');
       return;
     }
     root.classList.add('desktop');
-    void desktop.setMaterial(glass === 'solid' ? 'none' : glass);
-    const see = glass === 'solid' ? 0 : Math.max(0, Math.min(1, transparency));
+    const solid = glass === 'solid' || studio !== 'off';
+    void desktop.setMaterial(solid ? 'none' : glass);
+    void desktop.setTitleBar({ symbolColor: studio === 'white' ? '#0b0b10' : '#f4f3f8' });
+    const see = solid ? 0 : Math.max(0, Math.min(1, transparency));
     root.style.setProperty('--see', String(see));
-  }, [glass, transparency]);
+  }, [glass, transparency, studio]);
 }
 
 /** Integrates with OS media keys, lock screens and the browser's media hub. */

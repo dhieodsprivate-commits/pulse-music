@@ -8,6 +8,7 @@ import { itemHref, itemSubtitle } from '../lib/format';
 import { playItem } from '../lib/actions';
 import { usePlayer } from '../store/player';
 import { useLibrary } from '../store/library';
+import { useMotionBackgrounds, usePillColors } from '../hooks/useAppEffects';
 import { useUI } from '../store/ui';
 import { MobileSearch } from '../components/layout/TopBar';
 import { MediaCard } from '../components/media/MediaCard';
@@ -95,7 +96,7 @@ function SearchLanding() {
   const searches = useLibrary((s) => s.searches);
   const removeSearch = useLibrary((s) => s.removeSearch);
   const clearSearches = useLibrary((s) => s.clearSearches);
-  const motionBg = useLibrary((s) => s.settings.motionBackgrounds);
+  const motionBg = useMotionBackgrounds();
   const palette = useUI((s) => s.palette);
   const home = useApi<HomeData>('/home');
   return (
@@ -181,6 +182,7 @@ function SearchLanding() {
 }
 
 export default function Search() {
+  const pill = usePillColors();
   const [params, setParams] = useSearchParams();
   const query = params.get('q')?.trim() ?? '';
   const filter = (FILTERS.find((f) => f.id === params.get('f'))?.id ?? 'all') as FilterId;
@@ -218,8 +220,7 @@ export default function Search() {
             activeIndex={FILTERS.findIndex((f) => f.id === filter)}
             onChange={(i) => setFilter(FILTERS[i].id)}
             size="sm"
-            color="#ffffff"
-            activeTextColor="#0b0b10"
+            {...pill}
           />
         </div>
         <div className="flex gap-2 sm:hidden">

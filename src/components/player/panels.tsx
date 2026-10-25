@@ -15,6 +15,7 @@ import { TrackRow } from '../media/TrackRow';
 import ShinyText from '../rb/ShinyText';
 import SquishSwitch from '../rb/SquishSwitch';
 import { usePlaybackClock } from '../../hooks/usePlaybackClock';
+import { useShine } from '../../hooks/useAppEffects';
 
 // ---------------------------------------------------------------------------
 // Up next
@@ -106,6 +107,7 @@ function QueueRow({ item, index, isCurrent }: { item: QueueItem; index: number; 
 }
 
 export function UpNextPanel() {
+  const shine = useShine('#d9d7e3');
   const queue = usePlayer((s) => s.queue);
   const index = usePlayer((s) => s.index);
   const source = usePlayer((s) => s.source);
@@ -134,7 +136,7 @@ export function UpNextPanel() {
         <div className="mb-3 flex items-center justify-between gap-3 px-2">
           <div className="min-w-0">
             <p className="text-[11px] font-semibold tracking-[0.16em] text-ink-3 uppercase">Playing from</p>
-            <ShinyText text={source.title} className="block truncate text-sm font-semibold" speed={3} color="#d9d7e3" shineColor="#ffffff" />
+            <ShinyText text={source.title} className="block truncate text-sm font-semibold" speed={3} {...shine} />
           </div>
           <label className="flex shrink-0 items-center gap-2 text-xs text-ink-2">
             <Radio className="h-3.5 w-3.5" /> Autoplay
@@ -380,7 +382,7 @@ function SyncedLyrics({ lines, trackId, scrollRef, source }: SyncedProps) {
                       key={k}
                       data-at={w.at}
                       data-len={w.len}
-                      className="bg-clip-text text-transparent [background-image:linear-gradient(90deg,#fff_calc(var(--fill,0)*100%),rgba(255,255,255,0.42)_calc(var(--fill,0)*100%))]"
+                      className="bg-clip-text text-transparent [background-image:linear-gradient(90deg,var(--color-white)_calc(var(--fill,0)*100%),color-mix(in_srgb,var(--color-white)_42%,transparent)_calc(var(--fill,0)*100%))]"
                     >
                       {w.w}
                     </span>

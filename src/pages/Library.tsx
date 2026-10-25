@@ -2,6 +2,7 @@ import { useMemo, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Heart, Pencil, Plus, Trash2, ListMusic, Check, X } from 'lucide-react';
 import { useLibrary } from '../store/library';
+import { useMotionBackgrounds, usePillColors } from '../hooks/useAppEffects';
 import { useUI, toast } from '../store/ui';
 import { usePlayer } from '../store/player';
 import type { Collection, Item } from '../lib/types';
@@ -30,7 +31,7 @@ const TABS = [
 type TabId = (typeof TABS)[number]['id'];
 
 function Empty({ title, body, action }: { title: string; body: string; action?: ReactNode }) {
-  const motionBg = useLibrary((s) => s.settings.motionBackgrounds);
+  const motionBg = useMotionBackgrounds();
   return (
     <div className="relative overflow-hidden rounded-[28px] border border-white/[0.06] bg-white/[0.02] px-6 py-20 text-center">
       {motionBg && (
@@ -202,6 +203,7 @@ function HistoryTab() {
 }
 
 export default function Library() {
+  const pill = usePillColors();
   const [params, setParams] = useSearchParams();
   const tab = (TABS.find((t) => t.id === params.get('tab'))?.id ?? 'playlists') as TabId;
   const likes = useLibrary((s) => s.likes);
@@ -231,8 +233,7 @@ export default function Library() {
             activeIndex={TABS.findIndex((t) => t.id === tab)}
             onChange={(i) => setTab(TABS[i].id)}
             size="sm"
-            color="#ffffff"
-            activeTextColor="#0b0b10"
+            {...pill}
           />
         </div>
         <div className="flex gap-2 sm:hidden">

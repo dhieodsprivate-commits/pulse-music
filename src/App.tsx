@@ -170,7 +170,7 @@ export default function App() {
         <MobileNav />
       </div>
 
-      {settings.grain && <Noise fixed opacity={0.035} fps={8} zIndex={45} />}
+      {settings.grain && settings.studio === 'off' && <Noise fixed opacity={0.035} fps={8} zIndex={45} />}
       <Boundary
         onError={() => {
           useUI.getState().closeNowPlaying();
