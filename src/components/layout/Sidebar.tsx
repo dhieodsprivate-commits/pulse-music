@@ -1,5 +1,5 @@
 import { NavLink, useNavigate } from 'react-router-dom';
-import { Compass, Heart, Home, Library, Plus } from 'lucide-react';
+import { Compass, Heart, Home, Library, Plus, Settings2 } from 'lucide-react';
 import { useLibrary } from '../../store/library';
 import { useUI } from '../../store/ui';
 import { usePlayer } from '../../store/player';
@@ -12,6 +12,7 @@ const NAV = [
   { to: '/', label: 'Home', icon: Home, end: true },
   { to: '/explore', label: 'Explore', icon: Compass, end: false },
   { to: '/library', label: 'Library', icon: Library, end: false },
+  { to: '/settings', label: 'Settings', icon: Settings2, end: true },
 ];
 
 export function Logo() {

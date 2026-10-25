@@ -4,12 +4,14 @@ import { useNavigate } from 'react-router-dom';
 import { ChevronDown, Disc3, MoreHorizontal, MonitorPlay, Music } from 'lucide-react';
 import { usePlayer, useCurrentTrack } from '../../store/player';
 import { useUI, type NowPlayingTab } from '../../store/ui';
-import { useLibrary } from '../../store/library';
+import { useLibrary, type StudioFx } from '../../store/library';
 import { useMotionBackgrounds, usePillColors, useShine, useStudio, useTweenedColors } from '../../hooks/useAppEffects';
 import { formatTime, sized } from '../../lib/format';
 import { lightTint } from '../../lib/color';
+import { energy, listenToMusic } from '../../lib/musicEnergy';
 import Grainient from '../rb/Grainient';
 import TiltedCard from '../rb/TiltedCard';
+import FluidLight from './FluidLight';
 import DecryptedText from '../rb/DecryptedText';
 import GooeyNav from '../rb/GooeyNav';
 import ShinyText from '../rb/ShinyText';
@@ -40,34 +42,78 @@ function VideoSlot() {
 /** Fades the far wash out radially, so the light falls off like it does on a real wall. */
 const FALLOFF = 'radial-gradient(closest-side, #000 25%, transparent 100%)';
 
+interface BiasLayer {
+  /** How far past the artwork the layer reaches, as a fraction of its size (scaled by Light size). */
+  spread: number;
+  blur: number;
+  filter: string;
+  opacity: number;
+  falloff?: boolean;
+  /** Aurora drift class for this layer. */
+  drift: string;
+  /** Flipped copy, so opposite edges' colors swirl into each other. */
+  mirror?: boolean;
+}
+
 /** Bias-light layers, far to near: room wash, LED-strip halo, hot edge. They draw the lightTint()ed artwork. */
-const BIAS_LAYERS = {
+const BIAS_LAYERS: Record<'black' | 'white', BiasLayer[]> = {
   black: [
-    { inset: '-70%', filter: 'blur(110px) saturate(1.6) brightness(1.35)', opacity: 1, mask: FALLOFF },
-    { inset: '-24%', filter: 'blur(56px) saturate(1.7) brightness(1.5)', opacity: 1, mask: undefined },
-    { inset: '-7%', filter: 'blur(22px) saturate(1.5) brightness(1.5)', opacity: 0.9, mask: undefined },
+    { spread: 0.7, blur: 110, filter: 'saturate(1.6) brightness(1.35)', opacity: 1, falloff: true, drift: 'aurora-1' },
+    { spread: 0.24, blur: 56, filter: 'saturate(1.7) brightness(1.5)', opacity: 1, drift: 'aurora-2' },
+    { spread: 0.07, blur: 22, filter: 'saturate(1.5) brightness(1.5)', opacity: 0.9, drift: 'aurora-3' },
   ],
   white: [
-    { inset: '-70%', filter: 'blur(110px) saturate(1.4)', opacity: 0.9, mask: FALLOFF },
-    { inset: '-24%', filter: 'blur(56px) saturate(1.5)', opacity: 1, mask: undefined },
-    { inset: '-7%', filter: 'blur(22px) saturate(1.5)', opacity: 0.85, mask: undefined },
+    { spread: 0.7, blur: 110, filter: 'saturate(1.4)', opacity: 0.9, falloff: true, drift: 'aurora-1' },
+    { spread: 0.24, blur: 56, filter: 'saturate(1.5)', opacity: 1, drift: 'aurora-2' },
+    { spread: 0.07, blur: 22, filter: 'saturate(1.5)', opacity: 0.85, drift: 'aurora-3' },
   ],
-} as const;
+};
+
+/** Extra curtain while the aurora is on: a flipped copy drifting against the others. */
+const AURORA_SWIRL: Record<'black' | 'white', BiasLayer> = {
+  black: { spread: 0.5, blur: 90, filter: 'saturate(1.7) brightness(1.3)', opacity: 0.6, falloff: true, drift: 'aurora-2', mirror: true },
+  white: { spread: 0.5, blur: 90, filter: 'saturate(1.5)', opacity: 0.55, falloff: true, drift: 'aurora-2', mirror: true },
+};
 
 /**
  * Studio-mode bias lighting: like LED strips behind a TV, each edge of the
  * artwork throws its own color far onto the "wall" — added as light on black,
  * tinting the wall on white. Painted in the background layer (so the scrolling
- * content never clips it) and kept glued to the artwork's box.
+ * content never clips it) and kept glued to the artwork's box. Optionally it
+ * drifts like an aurora and pulses with the music.
  */
-function BiasLight({ target, src, playing, mode }: { target: HTMLElement | null; src?: string; playing: boolean; mode: 'black' | 'white' }) {
+function BiasLight({
+  target,
+  src,
+  playing,
+  mode,
+  fx,
+}: {
+  target: HTMLElement | null;
+  src?: string;
+  playing: boolean;
+  mode: 'black' | 'white';
+  fx: StudioFx;
+}) {
   const box = useRef<HTMLDivElement>(null);
+  const pulse = useRef<HTMLDivElement>(null);
+  const room = useRef<HTMLDivElement>(null);
+  const reacting = fx.reactive && playing && isDesktop;
+  const reactingRef = useRef(reacting);
+  reactingRef.current = reacting;
 
   useEffect(() => {
     if (!target) return;
     let raf = 0;
     let last = '';
-    const follow = () => {
+    let prev = performance.now();
+    let phase = 0;
+    let rate = 1;
+    let frames = 0;
+    let anims: Animation[] = [];
+    const frame = (now = performance.now()) => {
+      const dt = Math.min(0.05, (now - prev) / 1000);
+      prev = now;
       const el = box.current;
       const parent = el?.offsetParent;
       if (el && parent) {
@@ -83,9 +129,35 @@ function BiasLight({ target, src, playing, mode }: { target: HTMLElement | null;
           });
         }
       }
-      raf = requestAnimationFrame(follow);
+      const glow = pulse.current;
+      const fill = room.current;
+      const react = reactingRef.current;
+      const { bass, level, beat } = energy;
+      if (glow && fill) {
+        if (react) {
+          // The halo swells with the bass, kicks on each beat and sways around the artwork,
+          // swaying faster and wider as the music gets louder; the room light breathes with it.
+          phase += dt * (0.4 + level * 1.6 + bass * 1.2);
+          const sway = 0.6 + bass * 2.4;
+          glow.style.transform = `translate(${Math.sin(phase * 1.3) * sway}%, ${Math.cos(phase) * sway * 0.8}%) scale(${1 + bass * 0.16 + beat * 0.12})`;
+          glow.style.opacity = String(0.5 + Math.max(level, bass) * 0.5);
+          fill.style.transform = `scale(${1 + bass * 0.05 + beat * 0.04})`;
+          fill.style.opacity = String(0.55 + level * 0.3 + beat * 0.15);
+        } else if (glow.style.transform) {
+          glow.style.transform = '';
+          glow.style.opacity = '';
+          fill.style.transform = '';
+          fill.style.opacity = '';
+        }
+      }
+      // The aurora drift itself speeds up in loud, bassy parts and calms in quiet ones.
+      if (frames++ % 60 === 0 && el?.parentElement) anims = el.parentElement.getAnimations({ subtree: true }).filter((a) => a instanceof CSSAnimation);
+      const targetRate = react ? 0.55 + level * 1.1 + bass * 1.4 : 1;
+      rate += (targetRate - rate) * Math.min(1, dt * 3);
+      for (const a of anims) if (Math.abs(a.playbackRate - rate) > 0.03) a.playbackRate = rate;
+      raf = requestAnimationFrame(frame);
     };
-    follow();
+    frame();
     return () => cancelAnimationFrame(raf);
   }, [target]);
 
@@ -101,46 +173,92 @@ function BiasLight({ target, src, playing, mode }: { target: HTMLElement | null;
     };
   }, [mode, relay]);
   const art = tinted && tinted.from === `${mode}|${relay}` ? tinted.url : undefined;
+  const layers = fx.aurora ? [AURORA_SWIRL[mode], ...BIAS_LAYERS[mode]] : BIAS_LAYERS[mode];
+  const blend = mode === 'black' ? 'screen' : 'multiply';
+
   return (
+    <>
+      {/* Room light: the artwork's colors spread across the whole screen, into every corner. */}
+      <div
+        className="absolute inset-0 transition-opacity duration-1000"
+        style={{ opacity: art ? Math.max(0, Math.min(0.9, 0.55 * fx.bloom - 0.1)) * (fx.fluid ? 0.5 : 1) * (playing ? 1 : 0.75) : 0 }}
+      >
+        <div ref={room} className="absolute inset-0 will-change-transform">
+          <AnimatePresence initial={false}>
+            {art && (
+              <motion.div
+                key={art}
+                className={cx('absolute -inset-[15%] will-change-transform', fx.aurora && 'aurora-1')}
+                style={{ mixBlendMode: blend, animationPlayState: playing ? 'running' : 'paused', animationDirection: 'reverse' }}
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 1.4, ease: 'easeInOut' }}
+              >
+                <img
+                  src={art}
+                  alt=""
+                  draggable={false}
+                  className="h-full w-full max-w-none object-cover"
+                  style={{ filter: `blur(140px) ${BIAS_LAYERS[mode][0].filter}` }}
+                />
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
+      </div>
     <div
       ref={box}
       aria-hidden
       className="absolute top-0 left-0 transition-opacity duration-1000 will-change-transform"
       style={{ opacity: target && art ? (playing ? 1 : 0.75) : 0 }}
     >
-      <AnimatePresence initial={false}>
-        {art && (
-          <motion.div
-            key={art}
-            className="absolute inset-0"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 1.4, ease: 'easeInOut' }}
-          >
-            {BIAS_LAYERS[mode].map((l) => (
-              <img
-                key={l.inset}
-                src={art}
-                alt=""
-                draggable={false}
-                className="absolute max-w-none object-cover"
-                style={{
-                  inset: l.inset,
-                  width: `calc(100% - 2 * ${l.inset})`,
-                  height: `calc(100% - 2 * ${l.inset})`,
-                  filter: l.filter,
-                  opacity: l.opacity,
-                  maskImage: l.mask,
-                  WebkitMaskImage: l.mask,
-                  mixBlendMode: mode === 'black' ? 'screen' : 'multiply',
-                }}
-              />
-            ))}
-          </motion.div>
-        )}
-      </AnimatePresence>
+      <div ref={pulse} className="absolute inset-0 will-change-transform">
+        <AnimatePresence initial={false}>
+          {art && (
+            <motion.div
+              key={art}
+              className="absolute inset-0"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 1.4, ease: 'easeInOut' }}
+            >
+              {layers.map((l) => {
+                const mask = l.falloff ? FALLOFF : undefined;
+                return (
+                  <div
+                    key={`${l.spread}${l.mirror ? 'm' : ''}`}
+                    className={cx('absolute will-change-transform', fx.aurora && l.drift)}
+                    style={{
+                      inset: `${-l.spread * fx.bloom * 100}%`,
+                      mixBlendMode: blend,
+                      animationPlayState: playing ? 'running' : 'paused',
+                      animationDirection: l.mirror ? 'reverse' : undefined,
+                    }}
+                  >
+                    <img
+                      src={art}
+                      alt=""
+                      draggable={false}
+                      className="h-full w-full max-w-none object-cover"
+                      style={{
+                        filter: `blur(${Math.round(l.blur * Math.sqrt(fx.bloom))}px) ${l.filter}`,
+                        opacity: l.opacity,
+                        maskImage: mask,
+                        WebkitMaskImage: mask,
+                        transform: l.mirror ? 'scale(-1, -1)' : undefined,
+                      }}
+                    />
+                  </div>
+                );
+              })}
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </div>
     </div>
+    </>
   );
 }
 
@@ -213,6 +331,12 @@ function NowPlayingView() {
   const motionBg = useMotionBackgrounds();
   // The artwork / video box the bias light follows.
   const [lightTarget, setLightTarget] = useState<HTMLDivElement | null>(null);
+  const fx = settings.studioFx;
+  // From 80% Light size up, the side panel floats free with a gap (12–28px) the light shows through.
+  const reacting = studio !== 'off' && fx.reactive && (fx.bias || fx.fluid) && isPlaying && isDesktop;
+  // Listen to the music only while some light can actually show it.
+  useEffect(() => (reacting ? listenToMusic() : undefined), [reacting]);
+  const panelGap = studio !== 'off' && fx.bloom >= 0.8 ? Math.round(12 + Math.min(1, (fx.bloom - 0.8) / 1.2) * 16) : 0;
 
   useEffect(() => setFlipped(false), [track.id]);
   useEffect(() => {
@@ -239,7 +363,17 @@ function NowPlayingView() {
     >
       {studio !== 'off' ? (
         <div className="pointer-events-none absolute inset-0 overflow-hidden">
-          <BiasLight target={lightTarget} src={track.thumbnail} playing={isPlaying} mode={studio} />
+          {fx.fluid && (
+            <FluidLight
+              colors={colors}
+              target={lightTarget}
+              playing={isPlaying}
+              reacting={reacting}
+              mode={studio}
+              bloom={fx.bloom}
+            />
+          )}
+          {fx.bias && <BiasLight target={lightTarget} src={track.thumbnail} playing={isPlaying} mode={studio} fx={fx} />}
         </div>
       ) : (
       /* Living background tinted by the artwork. */
@@ -429,7 +563,24 @@ function NowPlayingView() {
         </section>
 
         {/* Right: Up next / Lyrics / Related */}
-        <section className="flex min-h-[70vh] flex-col border-white/10 px-3 pb-4 sm:px-6 lg:min-h-0 lg:border-l lg:bg-black/15 lg:backdrop-blur-sm">
+        <section
+          className={cx(
+            'flex min-h-[70vh] flex-col border-white/10 px-3 pb-4 sm:px-6 lg:min-h-0',
+            panelGap ? 'overflow-hidden lg:rounded-[28px] lg:border lg:shadow-[0_30px_80px_-30px_rgb(0_0_0/0.6)]' : 'lg:border-l',
+            studio === 'off' && 'lg:bg-black/15 lg:backdrop-blur-sm',
+          )}
+          // Studio mode: Panel transparency sets how much of the light shows through, and past
+          // a Light size threshold the panel floats with gaps the light spills into.
+          style={
+            studio !== 'off'
+              ? {
+                  background: `rgb(var(--studio-panel-rgb) / ${1 - settings.studioFx.panelSee})`,
+                  backdropFilter: settings.studioFx.panelSee > 0.02 && settings.studioFx.panelSee < 0.98 ? 'blur(28px)' : undefined,
+                  margin: panelGap ? `4px ${panelGap}px ${panelGap}px 0` : undefined,
+                }
+              : undefined
+          }
+        >
           <div className="sticky top-0 z-10 flex justify-center py-3">
             <GooeyNav
               items={TABS.map((t) => ({ label: t.label }))}

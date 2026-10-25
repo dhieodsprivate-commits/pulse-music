@@ -49,8 +49,9 @@ In a browser, sign in by pasting your music.youtube.com cookie (the Sign in dial
 - **Speed dial, Quick picks, Mixed for you, Listen again, Because you listened to…**: built from your listening, even without an account.
 - **Lyrics that follow the song**: time-synced (LRCLIB), with a word-by-word highlight. Click any line to jump there, and nudge the sync ±0.25s per song.
 - **Glass that reacts**: the window takes on the colours of the current song and of each album, artist or playlist you open.
-- **Mini player**: a floating player in four sizes (Compact, Standard, Large, and an iPod with a click wheel you spin for volume), with a look, opacity and always-on-top you choose (⚙ Settings → Open mini player → ⌄).
-- **Studio mode**: the whole app goes solid black or white, with heavy bias lighting behind the artwork in Now playing (⚙ Settings → Studio mode).
+- **Mini player**: a floating player in four sizes (Compact, Standard, Large, and an iPod with a click wheel you spin for volume), with a look, opacity and always-on-top you choose (top-bar mini player button; options in Settings → Mini player).
+- **Studio mode**: the whole app goes solid black or white, with optional bias lighting, aurora motion, fluid gas-like light and light that reacts to the music in Now playing (Settings → Studio mode).
+- **Settings page**: everything in one place (sidebar → Settings, or the ⚙ button).
 
 ## Privacy
 

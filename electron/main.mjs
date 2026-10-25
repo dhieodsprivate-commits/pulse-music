@@ -5,7 +5,7 @@
  * and shows the UI in a frameless window whose background is real Windows 11
  * glass (Acrylic / Mica), so the desktop shows through the translucent UI.
  */
-import { app, BrowserWindow, ipcMain, nativeTheme, screen, session, shell } from 'electron';
+import { app, BrowserWindow, desktopCapturer, ipcMain, nativeTheme, screen, session, shell } from 'electron';
 import { existsSync, readFileSync, statSync, readdirSync, writeFileSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -413,6 +413,30 @@ app.on('before-quit', () => {
 });
 
 app.whenReady().then(async () => {
+  // Studio mode's music-reactive light analyses the PC's sound output (the
+  // YouTube player is a cross-origin iframe, so its audio can't be tapped).
+  // Only Pulse's own pages get it, as Windows loopback audio; the screen
+  // video that the API requires is dropped by the page straight away.
+  session.defaultSession.setDisplayMediaRequestHandler((request, callback) => {
+    const deny = () => {
+      try {
+        callback({});
+      } catch {
+        /* Electron throws while refusing, but the page's request is still denied. */
+      }
+    };
+    let origin = '';
+    try {
+      origin = new URL(request.securityOrigin).origin;
+    } catch {
+      /* not a URL: deny below */
+    }
+    if (origin !== ORIGIN || !request.audioRequested) return deny();
+    desktopCapturer
+      .getSources({ types: ['screen'], thumbnailSize: { width: 0, height: 0 } })
+      .then((sources) => (sources[0] ? callback({ video: sources[0], audio: 'loopback' }) : deny()))
+      .catch(deny);
+  });
   const w = createWindow();
   await w.loadURL(splash('Starting up…'));
   try {

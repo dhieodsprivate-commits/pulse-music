@@ -216,6 +216,7 @@ html[data-studio='black'] {
   --color-surface-3: #1a1a20;
   --studio-bg: #000;
   --studio-panel: #0c0c0f;
+  --studio-panel-rgb: 12 12 15;
   --studio-edge: rgb(255 255 255 / 0.09);
 }
 html[data-studio='white'] {
@@ -231,6 +232,7 @@ html[data-studio='white'] {
   --color-line: rgb(0 0 0 / 0.08);
   --studio-bg: #fff;
   --studio-panel: #f7f7f9;
+  --studio-panel-rgb: 247 247 249;
   --studio-edge: rgb(0 0 0 / 0.1);
   color-scheme: light;
 }
@@ -270,6 +272,59 @@ html[data-studio='white'] *::-webkit-scrollbar-thumb {
 }
 html[data-studio='white'] .skeleton {
   background-image: linear-gradient(90deg, rgb(0 0 0 / 0.04) 0%, rgb(0 0 0 / 0.08) 50%, rgb(0 0 0 / 0.04) 100%);
+}
+
+/*
+ * Studio mode's aurora: each bias-light layer drifts, swirls and stretches on
+ * its own period, so the artwork's colors flow around like an aurora curtain.
+ */
+@keyframes aurora-1 {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) rotate(0deg) scale(1, 1);
+  }
+  25% {
+    transform: translate3d(7%, -6%, 0) rotate(14deg) scale(1.18, 0.9);
+  }
+  50% {
+    transform: translate3d(-3%, -10%, 0) rotate(-6deg) scale(0.94, 1.16);
+  }
+  75% {
+    transform: translate3d(-8%, 5%, 0) rotate(9deg) scale(1.12, 1);
+  }
+}
+@keyframes aurora-2 {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) rotate(0deg) scale(1, 1);
+  }
+  30% {
+    transform: translate3d(-9%, 4%, 0) rotate(-16deg) scale(1.1, 1.2);
+  }
+  60% {
+    transform: translate3d(6%, 8%, 0) rotate(10deg) scale(1.22, 0.92);
+  }
+  80% {
+    transform: translate3d(4%, -6%, 0) rotate(-4deg) scale(0.96, 1.08);
+  }
+}
+@keyframes aurora-3 {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(1.5%, -2%, 0) scale(1.05);
+  }
+}
+.aurora-1 {
+  animation: aurora-1 17s ease-in-out infinite;
+}
+.aurora-2 {
+  animation: aurora-2 12s ease-in-out infinite;
+}
+.aurora-3 {
+  animation: aurora-3 6s ease-in-out infinite;
 }
 
 @keyframes ambient-drift {

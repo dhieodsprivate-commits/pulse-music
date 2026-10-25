@@ -27,6 +27,7 @@ import GradualBlur from './components/rb/GradualBlur';
 import Noise from './components/rb/Noise';
 import NotFound from './pages/NotFound';
 import Home from './pages/Home';
+import Settings from './pages/Settings';
 import Explore, { Mood } from './pages/Explore';
 import Search from './pages/Search';
 import Album from './pages/Album';
@@ -154,6 +155,7 @@ export default function App() {
                       <Route path="/library" element={<Library />} />
                       <Route path="/library/liked" element={<LikedSongs />} />
                       <Route path="/library/playlist/:id" element={<UserPlaylist />} />
+                      <Route path="/settings" element={<Settings />} />
                       <Route path="*" element={<NotFound />} />
                     </Routes>
                   </Boundary>
