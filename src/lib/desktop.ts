@@ -12,6 +12,9 @@ interface PulseBridge {
   mini: (show?: boolean) => Promise<void>;
   /** Sizes and layers the mini player window (applied now if it's open, and on every open). */
   miniWindow: (prefs: Pick<MiniPrefs, 'size' | 'opacity' | 'onTop'>) => Promise<void>;
+  /** Reads (and, given a choice, saves) the GPU preference; it applies from the next launch. */
+  gpu: (pref?: 'high' | 'auto') => Promise<{ saved: 'high' | 'auto'; running: 'high' | 'auto'; active: string | null }>;
+  relaunch: () => Promise<void>;
   focusMain: () => Promise<void>;
   /** Opens Google's sign-in in an isolated window; resolves once YouTube Music accepts it. */
   googleLogin: () => Promise<{ ok: boolean; error?: string; account?: { name: string; handle?: string; photo?: string } | null }>;

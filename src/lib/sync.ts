@@ -5,6 +5,39 @@
  */
 import type { Track } from './types';
 
+/** The mini player's own light effects (independent of Now Playing's Studio settings). */
+export interface MiniFx {
+  /** Glow around the cover. */
+  bloom: boolean;
+  bloomBright: number;
+  bloomReact: boolean;
+  bloomReactAmt: number;
+  /** Gas-like smoke behind the player. */
+  smoke: boolean;
+  smokeBright: number;
+  smokeAmount: number;
+  smokeSpeed: number;
+  smokeScale: number;
+  smokeColor: 'song' | 'accent' | 'mono';
+  smokeReact: boolean;
+  smokeReactAmt: number;
+}
+
+export const DEFAULT_MINI_FX: MiniFx = {
+  bloom: false,
+  bloomBright: 1,
+  bloomReact: true,
+  bloomReactAmt: 1,
+  smoke: false,
+  smokeBright: 1,
+  smokeAmount: 0.45,
+  smokeSpeed: 1,
+  smokeScale: 1,
+  smokeColor: 'song',
+  smokeReact: true,
+  smokeReactAmt: 1,
+};
+
 /** How the desktop mini player looks and behaves (edited in Settings). */
 export interface MiniPrefs {
   /** A slim strip, the default card, a card with big artwork, or a portrait iPod with a click wheel. */
@@ -17,6 +50,7 @@ export interface MiniPrefs {
   showProgress: boolean;
   showLike: boolean;
   showTime: boolean;
+  fx: MiniFx;
 }
 
 export const DEFAULT_MINI: MiniPrefs = {
@@ -27,6 +61,7 @@ export const DEFAULT_MINI: MiniPrefs = {
   showProgress: true,
   showLike: true,
   showTime: true,
+  fx: DEFAULT_MINI_FX,
 };
 
 export interface MiniState {
@@ -52,9 +87,18 @@ export type MiniCommand =
   | { cmd: 'like' }
   | { cmd: 'seek'; value: number }
   | { cmd: 'volume'; value: number }
-  | { cmd: 'open-main' };
+  | { cmd: 'open-main' }
+  /** The mini window is closing (stop streaming music energy to it). */
+  | { cmd: 'bye' };
 
-type Message = { type: 'state'; state: MiniState } | { type: 'command'; command: MiniCommand };
+/** Live music energy (0–1), streamed from the main window while the mini player's lights react. */
+export interface MiniEnergy {
+  bass: number;
+  level: number;
+  beat: number;
+}
+
+type Message = { type: 'state'; state: MiniState } | { type: 'command'; command: MiniCommand } | { type: 'energy'; energy: MiniEnergy };
 
 const CHANNEL = 'pulse-player';
 

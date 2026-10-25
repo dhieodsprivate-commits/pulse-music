@@ -26,21 +26,61 @@ interface PlayStat<T> {
 
 /** Studio mode's bias-light options. */
 export interface StudioFx {
-  /** The glow around the artwork and the room light it throws (TV-style bias lighting). */
+  /** Bloom: the glow around the artwork and the room light it throws (TV-style bias lighting). */
   bias: boolean;
-  /** The light drifts and swirls like an aurora. */
+  /** Bloom drifts and swirls like an aurora. */
   aurora: boolean;
-  /** Smoky light that flows like gas across the screen. */
-  fluid: boolean;
-  /** The light pulses with the music (desktop app: analyses the PC's sound output). */
-  reactive: boolean;
-  /** How far the light spreads, 0.5–2 (1 = default). */
+  /** Bloom brightness, 0–2 (1 = default). */
+  bloomBright: number;
+  /** How far the bloom spreads, 0.5–2 (1 = default). */
   bloom: number;
+  /** Bloom swells, kicks and sways with the music (desktop app: analyses the PC's sound output). */
+  bloomReact: boolean;
+  /** How strongly the bloom reacts, 0–2. */
+  bloomReactAmt: number;
+  /** Smoke: gas-like light flowing across the screen. */
+  fluid: boolean;
+  /** Smoke brightness, 0–2. */
+  smokeBright: number;
+  /** How much of the screen the smoke covers, 0–1. */
+  smokeAmount: number;
+  /** Smoke flow speed, 0.25–3. */
+  smokeSpeed: number;
+  /** Wisp size: fine wisps (0.5) to big soft clouds (2). */
+  smokeScale: number;
+  /** Smoke colors: the song's palette, its accent only, or white. */
+  smokeColor: 'song' | 'accent' | 'mono';
+  /** Smoke flows faster, thicker and shifts color with the music. */
+  smokeReact: boolean;
+  /** How strongly the smoke reacts, 0–2. */
+  smokeReactAmt: number;
   /** How see-through Now Playing's side panel is over the light, 0–1. */
   panelSee: number;
 }
 
-export const DEFAULT_STUDIO_FX: StudioFx = { bias: true, aurora: true, fluid: true, reactive: true, bloom: 1, panelSee: 0.85 };
+export const DEFAULT_STUDIO_FX: StudioFx = {
+  bias: true,
+  aurora: true,
+  bloomBright: 1,
+  bloom: 1,
+  bloomReact: true,
+  bloomReactAmt: 1,
+  fluid: true,
+  smokeBright: 1,
+  smokeAmount: 0.35,
+  smokeSpeed: 1,
+  smokeScale: 1,
+  smokeColor: 'song',
+  smokeReact: true,
+  smokeReactAmt: 1,
+  panelSee: 0.85,
+};
+
+/** 1.2's single "React to music" switch became separate bloom / smoke switches. */
+function migrateStudioFx(fx: StudioFx & { reactive?: boolean }): StudioFx {
+  const { reactive, ...rest } = fx;
+  return reactive === false ? { ...rest, bloomReact: false, smokeReact: false } : rest;
+}
 
 export interface Settings {
   autoplay: boolean;
@@ -249,8 +289,12 @@ export const useLibrary = create<LibraryState>()(
           ...p,
           settings: {
             ...settings,
-            mini: { ...current.settings.mini, ...(p.settings?.mini ?? {}) },
-            studioFx: { ...current.settings.studioFx, ...(p.settings?.studioFx ?? {}) },
+            mini: {
+              ...current.settings.mini,
+              ...(p.settings?.mini ?? {}),
+              fx: { ...current.settings.mini.fx, ...(p.settings?.mini?.fx ?? {}) },
+            },
+            studioFx: migrateStudioFx({ ...current.settings.studioFx, ...(p.settings?.studioFx ?? {}) }),
           },
         };
       },

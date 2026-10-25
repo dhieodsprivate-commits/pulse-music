@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.3.0 — 2026-10-25
+
+### New
+
+- **Settings tabs**: General, Studio mode and Mini player each have their own tab.
+- **Bloom options** (Studio mode → Bloom): brightness (0–200%), its own **React to music** switch and a **Reaction strength** slider.
+- **Smoke options** (Studio mode → Smoke): brightness, amount, speed, wisp size (fine wisps to big soft clouds), colour (song / accent / white), and its own **React to music** switch with a **Reaction strength** slider. Bloom and smoke can now react to the music separately.
+- **Mini player lights** (Mini player tab): its own bloom (glow behind the cover; not in Compact) and smoke (flowing behind the player, the whole body on iPod), with the same options as Studio mode, independent of Now playing. The main window streams the music analysis to it, so there's no second audio capture.
+- **Use dedicated GPU** (General → Performance, desktop app, on by default): on laptops with two GPUs, Pulse now renders on the dedicated graphics card instead of the power-saving integrated one. The card shows which GPU is in use, and changing it offers a one-click restart.
+
+### Changed
+
+- The single Studio "React to music" switch is split into separate bloom and smoke switches (an "off" choice carries over to both).
+
 ## 1.2.0 — 2026-10-25
 
 ### New

@@ -49,6 +49,11 @@ function writeState(patch) {
   }
 }
 
+// Laptops with two GPUs hand Chromium the power-saving one (e.g. Intel Iris)
+// unless told otherwise. Pulse's lights are GPU-heavy, so prefer the dedicated
+// GPU unless the user switched it to Automatic (applies from the next launch).
+if (readState().gpu !== 'auto') app.commandLine.appendSwitch('force_high_performance_gpu');
+
 // ---------------------------------------------------------------------------
 // Server
 // ---------------------------------------------------------------------------
@@ -382,6 +387,22 @@ ipcMain.handle('pulse:title-bar', (_e, opts) => {
 ipcMain.handle('pulse:mini', (_e, show) => {
   if (show === false) mini?.close();
   else openMini();
+});
+ipcMain.handle('pulse:gpu', async (_e, pref) => {
+  if (pref === 'auto' || pref === 'high') writeState({ gpu: pref });
+  let active = null;
+  try {
+    const info = await app.getGPUInfo('complete');
+    active = info.gpuDevice?.find((d) => d.active)?.deviceString ?? null;
+  } catch {
+    /* GPU info unavailable */
+  }
+  // What this running instance launched with, and the saved choice for next time.
+  return { saved: readState().gpu === 'auto' ? 'auto' : 'high', running: app.commandLine.hasSwitch('force_high_performance_gpu') ? 'high' : 'auto', active };
+});
+ipcMain.handle('pulse:relaunch', () => {
+  app.relaunch();
+  app.exit(0);
 });
 ipcMain.handle('pulse:mini-window', (_e, prefs) => {
   const { size, opacity, onTop } = prefs ?? {};

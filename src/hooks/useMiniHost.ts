@@ -4,6 +4,7 @@ import { desktop } from '../lib/desktop';
 import { usePlayer } from '../store/player';
 import { useLibrary } from '../store/library';
 import { useUI } from '../store/ui';
+import { energy, listenToMusic } from '../lib/musicEnergy';
 
 /** Main window side: publishes player state and obeys mini-player commands. */
 export function useMiniHost() {
@@ -11,6 +12,9 @@ export function useMiniHost() {
     if (!desktop) return;
     let last = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let miniOpen = false;
+    let stopListening: (() => void) | null = null;
+    let energyTimer: ReturnType<typeof setInterval> | undefined;
 
     const snapshot = (): MiniState => {
       const p = usePlayer.getState();
@@ -36,7 +40,13 @@ export function useMiniHost() {
       const track = p.queue[p.index]?.track;
       switch (m.command.cmd) {
         case 'hello':
+          miniOpen = true;
+          syncEnergy();
           break;
+        case 'bye':
+          miniOpen = false;
+          syncEnergy();
+          return;
         case 'toggle':
           p.toggle();
           break;
@@ -62,6 +72,21 @@ export function useMiniHost() {
       publish(true);
     });
 
+    // The mini player's lights react to the music analysed here, streamed ~30×/s
+    // only while it's open, playing, and one of its reacting lights is on.
+    function syncEnergy() {
+      const { fx } = useLibrary.getState().settings.mini;
+      const want = miniOpen && usePlayer.getState().isPlaying && ((fx.bloom && fx.bloomReact) || (fx.smoke && fx.smokeReact));
+      if (want && !stopListening) {
+        stopListening = listenToMusic();
+        energyTimer = setInterval(() => ch.post({ type: 'energy', energy: { bass: energy.bass, level: energy.level, beat: energy.beat } }), 33);
+      } else if (!want && stopListening) {
+        stopListening();
+        stopListening = null;
+        clearInterval(energyTimer);
+      }
+    }
+
     function syncWindow() {
       const { size, opacity, onTop } = useLibrary.getState().settings.mini;
       void desktop?.miniWindow({ size, opacity, onTop });
@@ -79,11 +104,15 @@ export function useMiniHost() {
     }
 
     const unsubs = [
-      usePlayer.subscribe(() => publish()),
+      usePlayer.subscribe((s, prev) => {
+        publish();
+        if (s.isPlaying !== prev.isPlaying) syncEnergy();
+      }),
       useLibrary.subscribe((s, prev) => (s.likes !== prev.likes || s.settings.studio !== prev.settings.studio) && publish(true)),
       useLibrary.subscribe((s, prev) => {
         if (s.settings.mini === prev.settings.mini) return;
         syncWindow();
+        syncEnergy();
         publish(true);
       }),
       useUI.subscribe((s, prev) => s.palette !== prev.palette && publish(true)),
@@ -92,6 +121,8 @@ export function useMiniHost() {
     publish(true);
     return () => {
       clearTimeout(timer);
+      clearInterval(energyTimer);
+      stopListening?.();
       unsubs.forEach((u) => u());
       ch.close();
     };

@@ -39,6 +39,9 @@ function VideoSlot() {
   return <div ref={ref} className="aspect-video w-full rounded-2xl bg-black/60 shadow-[0_30px_80px_-20px_rgba(0,0,0,0.9)]" />;
 }
 
+/** White-ish smoke for the "White" smoke colour. */
+const MONO_SMOKE = ['#ffffff', '#c9ccd6', '#9aa0ad'];
+
 /** Fades the far wash out radially, so the light falls off like it does on a real wall. */
 const FALLOFF = 'radial-gradient(closest-side, #000 25%, transparent 100%)';
 
@@ -98,9 +101,12 @@ function BiasLight({
   const box = useRef<HTMLDivElement>(null);
   const pulse = useRef<HTMLDivElement>(null);
   const room = useRef<HTMLDivElement>(null);
-  const reacting = fx.reactive && playing && isDesktop;
+  const reacting = fx.bloomReact && playing && isDesktop;
   const reactingRef = useRef(reacting);
   reactingRef.current = reacting;
+  // Reaction strength, read live by the animation loop.
+  const amtRef = useRef(fx.bloomReactAmt);
+  amtRef.current = fx.bloomReactAmt;
 
   useEffect(() => {
     if (!target) return;
@@ -132,7 +138,11 @@ function BiasLight({
       const glow = pulse.current;
       const fill = room.current;
       const react = reactingRef.current;
-      const { bass, level, beat } = energy;
+      // Music influence, scaled by the bloom's reaction strength.
+      const amt = amtRef.current;
+      const bass = energy.bass * amt;
+      const level = energy.level * amt;
+      const beat = energy.beat * amt;
       if (glow && fill) {
         if (react) {
           // The halo swells with the bass, kicks on each beat and sways around the artwork,
@@ -140,9 +150,9 @@ function BiasLight({
           phase += dt * (0.4 + level * 1.6 + bass * 1.2);
           const sway = 0.6 + bass * 2.4;
           glow.style.transform = `translate(${Math.sin(phase * 1.3) * sway}%, ${Math.cos(phase) * sway * 0.8}%) scale(${1 + bass * 0.16 + beat * 0.12})`;
-          glow.style.opacity = String(0.5 + Math.max(level, bass) * 0.5);
+          glow.style.opacity = String(Math.min(1, 1 - 0.5 * Math.min(1, amt) + Math.max(level, bass) * 0.5));
           fill.style.transform = `scale(${1 + bass * 0.05 + beat * 0.04})`;
-          fill.style.opacity = String(0.55 + level * 0.3 + beat * 0.15);
+          fill.style.opacity = String(Math.min(1, 1 - 0.45 * Math.min(1, amt) + level * 0.3 + beat * 0.15));
         } else if (glow.style.transform) {
           glow.style.transform = '';
           glow.style.opacity = '';
@@ -181,7 +191,10 @@ function BiasLight({
       {/* Room light: the artwork's colors spread across the whole screen, into every corner. */}
       <div
         className="absolute inset-0 transition-opacity duration-1000"
-        style={{ opacity: art ? Math.max(0, Math.min(0.9, 0.55 * fx.bloom - 0.1)) * (fx.fluid ? 0.5 : 1) * (playing ? 1 : 0.75) : 0 }}
+        style={{
+          opacity: art ? Math.max(0, Math.min(0.9, 0.55 * fx.bloom - 0.1)) * (fx.fluid ? 0.5 : 1) * Math.min(1, fx.bloomBright) * (playing ? 1 : 0.75) : 0,
+          filter: fx.bloomBright > 1 ? `brightness(${fx.bloomBright})` : undefined,
+        }}
       >
         <div ref={room} className="absolute inset-0 will-change-transform">
           <AnimatePresence initial={false}>
@@ -211,7 +224,11 @@ function BiasLight({
       ref={box}
       aria-hidden
       className="absolute top-0 left-0 transition-opacity duration-1000 will-change-transform"
-      style={{ opacity: target && art ? (playing ? 1 : 0.75) : 0 }}
+      style={{
+        opacity: target && art ? Math.min(1, fx.bloomBright) * (playing ? 1 : 0.75) : 0,
+        // Past 100%, Bloom brightness overdrives the light.
+        filter: fx.bloomBright > 1 ? `brightness(${fx.bloomBright})` : undefined,
+      }}
     >
       <div ref={pulse} className="absolute inset-0 will-change-transform">
         <AnimatePresence initial={false}>
@@ -324,6 +341,8 @@ function NowPlayingView() {
   const settings = useLibrary((s) => s.settings);
   const setSetting = useLibrary((s) => s.setSetting);
   const colors = useTweenedColors(palette.colors);
+  const accentColors = useTweenedColors([palette.accent, palette.accent, palette.accent]);
+  const smokeColors = settings.studioFx.smokeColor === 'song' ? colors : settings.studioFx.smokeColor === 'accent' ? accentColors : MONO_SMOKE;
   const panelRef = useRef<HTMLDivElement>(null);
   const [flipped, setFlipped] = useState(false);
   const video = settings.videoMode;
@@ -333,7 +352,9 @@ function NowPlayingView() {
   const [lightTarget, setLightTarget] = useState<HTMLDivElement | null>(null);
   const fx = settings.studioFx;
   // From 80% Light size up, the side panel floats free with a gap (12–28px) the light shows through.
-  const reacting = studio !== 'off' && fx.reactive && (fx.bias || fx.fluid) && isPlaying && isDesktop;
+  const bloomReacting = fx.bias && fx.bloomReact;
+  const smokeReacting = fx.fluid && fx.smokeReact;
+  const reacting = studio !== 'off' && (bloomReacting || smokeReacting) && isPlaying && isDesktop;
   // Listen to the music only while some light can actually show it.
   useEffect(() => (reacting ? listenToMusic() : undefined), [reacting]);
   const panelGap = studio !== 'off' && fx.bloom >= 0.8 ? Math.round(12 + Math.min(1, (fx.bloom - 0.8) / 1.2) * 16) : 0;
@@ -365,12 +386,16 @@ function NowPlayingView() {
         <div className="pointer-events-none absolute inset-0 overflow-hidden">
           {fx.fluid && (
             <FluidLight
-              colors={colors}
+              colors={smokeColors}
               target={lightTarget}
               playing={isPlaying}
-              reacting={reacting}
+              reacting={smokeReacting && isPlaying && isDesktop}
+              reactAmt={fx.smokeReactAmt}
               mode={studio}
-              bloom={fx.bloom}
+              brightness={fx.smokeBright}
+              amount={fx.smokeAmount}
+              speed={fx.smokeSpeed}
+              scale={fx.smokeScale}
             />
           )}
           {fx.bias && <BiasLight target={lightTarget} src={track.thumbnail} playing={isPlaying} mode={studio} fx={fx} />}

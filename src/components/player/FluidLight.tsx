@@ -27,6 +27,7 @@ uniform float uGlow;
 uniform float uShift;
 uniform vec2 uFocus;
 uniform float uWhite;
+uniform float uScale;
 
 // Sine-free hash: stays stable at any float precision.
 float hash(vec2 p) {
@@ -55,7 +56,7 @@ vec3 vivid(vec3 c) { return c / max(max(c.r, max(c.g, c.b)), 0.08); }
 
 void main() {
   vec2 uv = gl_FragCoord.xy / uRes;
-  vec2 p = (gl_FragCoord.xy - 0.5 * uRes) / uRes.y * 2.4;
+  vec2 p = (gl_FragCoord.xy - 0.5 * uRes) / uRes.y * (2.4 / uScale);
   float t = uTime;
   vec2 q = vec2(fbm(p + vec2(0.0, t * 0.9)), fbm(p + vec2(5.2, 1.3) - t * 0.7));
   vec2 r = vec2(fbm(p + 3.6 * q + vec2(1.7, 9.2) + t * 0.5), fbm(p + 3.6 * q + vec2(8.3, 2.8) - t * 0.4));
@@ -70,10 +71,11 @@ void main() {
   density *= density;
   // Brightest around the artwork, falling off toward the edges of the room.
   density *= mix(1.15, 0.4, smoothstep(0.0, 1.0, distance(uv, uFocus)));
-  density = clamp(density * uGlow, 0.0, 1.0);
+  // uGlow carries brightness (up to 2x) and the music; light can overdrive past 1 before clamping.
+  density = clamp(density * uGlow, 0.0, 1.6);
 
   vec3 light = col * density * 0.6;
-  gl_FragColor = vec4(mix(light, mix(vec3(1.0), col * 0.85 + 0.15, density * 0.6), uWhite), 1.0);
+  gl_FragColor = vec4(mix(light, mix(vec3(1.0), col * 0.85 + 0.15, min(1.0, density * 0.6)), uWhite), 1.0);
 }
 `;
 
@@ -102,24 +104,24 @@ const toRgb = (() => {
  * flows across the whole Now Playing screen. With music reactivity it speeds
  * up, thickens and shifts color with the bass and loudness.
  */
-export default function FluidLight({
-  colors,
-  target,
-  playing,
-  reacting,
-  mode,
-  bloom,
-}: {
+export default function FluidLight(props: {
   colors: string[];
   target: HTMLElement | null;
   playing: boolean;
+  /** Follow the music (and how strongly, 0–2). */
   reacting: boolean;
+  reactAmt: number;
   mode: 'black' | 'white';
-  bloom: number;
+  /** Brightness 0–2, screen coverage 0–1, flow speed 0.25–3, wisp size 0.5–2. */
+  brightness: number;
+  amount: number;
+  speed: number;
+  scale: number;
 }) {
+  const { mode } = props;
   const canvas = useRef<HTMLCanvasElement>(null);
-  const live = useRef({ colors, target, playing, reacting, mode, bloom });
-  live.current = { colors, target, playing, reacting, mode, bloom };
+  const live = useRef(props);
+  live.current = props;
 
   useEffect(() => {
     const el = canvas.current;
@@ -147,12 +149,14 @@ export default function FluidLight({
     const u = (n: string) => gl.getUniformLocation(prog, n);
     const U = {
       res: u('uRes'), time: u('uTime'), c1: u('uC1'), c2: u('uC2'), c3: u('uC3'),
-      cover: u('uCover'), glow: u('uGlow'), shift: u('uShift'), focus: u('uFocus'), white: u('uWhite'),
+      cover: u('uCover'), glow: u('uGlow'), shift: u('uShift'), focus: u('uFocus'), white: u('uWhite'), scale: u('uScale'),
     };
 
-    // Smoke is soft, so half resolution looks the same and costs a quarter.
-    const scale = 0.5;
     const resize = () => {
+      // Smoke is soft, so a big screen renders at half resolution (a quarter of the cost);
+      // a small canvas like the mini player's renders at device resolution so it doesn't look blocky.
+      const area = el.clientWidth * el.clientHeight;
+      const scale = area > 600_000 ? 0.5 : Math.min(2, window.devicePixelRatio || 1);
       const w = Math.max(1, Math.round(el.clientWidth * scale));
       const h = Math.max(1, Math.round(el.clientHeight * scale));
       if (el.width !== w || el.height !== h) {
@@ -179,17 +183,21 @@ export default function FluidLight({
       const dt = Math.min(0.05, (now - last) / 1000);
       last = now;
       const s = live.current;
-      const react = s.reacting;
-      const { bass, level, beat } = energy;
+      // Music influence, scaled by the reaction strength (0 when not reacting).
+      const k = s.reacting ? s.reactAmt : 0;
+      const bass = energy.bass * k;
+      const level = energy.level * k;
+      const beat = energy.beat * k;
 
       // Flow speed, density and color drift follow the music when reacting.
-      const speed = !s.playing ? 0.015 : react ? 0.05 + level * 0.12 + bass * 0.16 : 0.07;
+      const base = 0.07 * s.speed;
+      const speed = !s.playing ? 0.015 * s.speed : base * (k ? 0.7 + level * 1.7 + bass * 2.3 : 1);
       time += dt * (reduce ? speed * 0.15 : speed);
-      const targetGlow = !s.playing ? 0.7 : react ? 0.75 + level * 0.45 + beat * 0.35 : 1;
+      const targetGlow = (!s.playing ? 0.7 : 1 + (k ? level * 0.45 + beat * 0.35 - 0.25 * k : 0)) * s.brightness;
       glow += (targetGlow - glow) * Math.min(1, dt * 8);
-      const targetCover = Math.min(1, Math.max(0, (s.bloom - 0.5) / 1.5)) + (react ? bass * 0.18 : 0);
+      const targetCover = s.amount + bass * 0.18;
       cover += (targetCover - cover) * Math.min(1, dt * 4);
-      shift += ((react ? bass - 0.5 : 0) - shift) * Math.min(1, dt * 2);
+      shift += ((k ? energy.bass - 0.5 : 0) * Math.min(1, k) - shift) * Math.min(1, dt * 2);
 
       const key = s.colors.join('|');
       if (key !== colorsKey) {
@@ -218,6 +226,7 @@ export default function FluidLight({
       gl.uniform1f(U.shift, shift);
       gl.uniform2f(U.focus, fx, fy);
       gl.uniform1f(U.white, s.mode === 'white' ? 1 : 0);
+      gl.uniform1f(U.scale, s.scale);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       raf = requestAnimationFrame(frame);
     };

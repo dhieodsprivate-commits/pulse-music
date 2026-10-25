@@ -4,6 +4,9 @@ import { DEFAULT_MINI, openChannel, type MiniCommand, type MiniPrefs, type MiniS
 import { desktop } from '../lib/desktop';
 import { artistNames, formatTime } from '../lib/format';
 import { Artwork, cx } from '../components/ui/primitives';
+import FluidLight from '../components/player/FluidLight';
+import { energy } from '../lib/musicEnergy';
+import { MiniBloom } from './MiniLights';
 
 /** Per-size dimensions; the window itself is sized to match by the desktop shell. */
 const LAYOUT = {
@@ -96,23 +99,44 @@ export default function MiniWindow() {
   // While the click wheel turns, show our own volume rather than the main window's lagging echo.
   const [turning, setTurning] = useState<number | null>(null);
   const turnTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const lastEnergy = useRef(0);
+  // The cover the smoke centres on.
+  const [artEl, setArtEl] = useState<HTMLElement | null>(null);
 
   useEffect(() => {
     document.documentElement.classList.add('desktop');
     const ch = openChannel((m) => {
+      if (m.type === 'energy') {
+        Object.assign(energy, m.energy);
+        lastEnergy.current = performance.now();
+        return;
+      }
       if (m.type !== 'state') return;
       setState(m.state);
       anchor.current = { t: m.state.currentTime, at: performance.now(), playing: m.state.isPlaying };
     });
     send.current = (command) => ch.post({ type: 'command', command });
     send.current({ cmd: 'hello' });
-    return () => ch.close();
+    // Tell the main window to stop streaming music energy once we're gone.
+    const bye = () => ch.post({ type: 'command', command: { cmd: 'bye' } });
+    window.addEventListener('pagehide', bye);
+    return () => {
+      window.removeEventListener('pagehide', bye);
+      bye();
+      ch.close();
+    };
   }, []);
 
   // Smooth progress between the main window's ~4 Hz updates.
   useEffect(() => {
     let raf = 0;
     const frame = () => {
+      // If the energy stream stops (paused, lights off), let the lights settle.
+      if (performance.now() - lastEnergy.current > 250) {
+        energy.bass *= 0.9;
+        energy.level *= 0.9;
+        energy.beat *= 0.9;
+      }
       const a = anchor.current;
       setTime(a.playing ? a.t + (performance.now() - a.at) / 1000 : a.t);
       raf = requestAnimationFrame(frame);
@@ -205,20 +229,52 @@ export default function MiniWindow() {
     </div>
   );
 
+  // Light effects: smoke in every size, bloom where there's room for it (not Compact).
+  const fx = prefs.fx;
+  const lightMode = studio === 'white' ? 'white' : 'black';
+  const smokeColors =
+    fx.smokeColor === 'song' ? (state?.colors ?? []) : fx.smokeColor === 'accent' ? Array(3).fill(state?.accent ?? '#ff4f7b') : ['#ffffff', '#c9ccd6', '#9aa0ad'];
+  const bloom = fx.bloom && prefs.size !== 'compact' && (
+    <MiniBloom
+      src={track?.thumbnail}
+      mode={lightMode}
+      playing={!!state?.isPlaying}
+      brightness={fx.bloomBright}
+      reacting={fx.bloomReact && !!state?.isPlaying}
+      reactAmt={fx.bloomReactAmt}
+    />
+  );
+
   const title = track?.title ?? 'Nothing playing';
   const artist = track ? artistNames(track) : 'Play something in Pulse';
 
   return (
     <div
       className={cx(
-        'app-drag relative flex h-screen w-screen items-center overflow-hidden text-ink select-none',
+        'app-drag relative isolate flex h-screen w-screen items-center overflow-hidden text-ink select-none',
         prefs.size === 'compact' ? 'gap-2.5 px-3' : prefs.size === 'ipod' ? 'flex-col justify-between p-3.5' : 'gap-3 p-3',
       )}
       style={{ background: background(prefs.look, state) }}
     >
+      {fx.smoke && (
+        <div className="pointer-events-none absolute inset-0 -z-10">
+          <FluidLight
+            colors={smokeColors}
+            target={artEl}
+            playing={!!state?.isPlaying}
+            reacting={fx.smokeReact && !!state?.isPlaying}
+            reactAmt={fx.smokeReactAmt}
+            mode={lightMode}
+            brightness={fx.smokeBright}
+            amount={fx.smokeAmount}
+            speed={fx.smokeSpeed}
+            scale={fx.smokeScale * 0.85}
+          />
+        </div>
+      )}
       {prefs.size === 'compact' ? (
         <>
-          <button type="button" onClick={() => cmd({ cmd: 'open-main' })} className="relative shrink-0" title="Open Pulse">
+          <button ref={setArtEl} type="button" onClick={() => cmd({ cmd: 'open-main' })} className="relative shrink-0" title="Open Pulse">
             <Artwork src={track?.thumbnail} className="h-12 w-12 shadow-lg" rounded="lg" eager />
           </button>
           <div className="relative min-w-0 flex-1">
@@ -251,7 +307,8 @@ export default function MiniWindow() {
               </button>
             </div>
             <div className="mt-2.5 flex gap-2.5">
-              <button type="button" onClick={() => cmd({ cmd: 'open-main' })} className="shrink-0" title="Open Pulse">
+              <button ref={setArtEl} type="button" onClick={() => cmd({ cmd: 'open-main' })} className="relative shrink-0" title="Open Pulse">
+                {bloom}
                 <Artwork src={track?.thumbnail} className="h-[84px] w-[84px] shadow-lg" rounded="md" eager />
               </button>
               <div className="min-w-0 flex-1 pt-0.5">
@@ -341,7 +398,8 @@ export default function MiniWindow() {
         </>
       ) : (
         <>
-          <button type="button" onClick={() => cmd({ cmd: 'open-main' })} className="relative shrink-0" title="Open Pulse">
+          <button ref={setArtEl} type="button" onClick={() => cmd({ cmd: 'open-main' })} className="relative shrink-0" title="Open Pulse">
+            {bloom}
             <Artwork src={track?.thumbnail} className={cx(LAYOUT[prefs.size].art, 'shadow-xl')} rounded="xl" eager />
           </button>
 
