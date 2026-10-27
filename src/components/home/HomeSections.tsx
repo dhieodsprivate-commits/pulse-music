@@ -13,6 +13,7 @@ import { Scroller } from '../media/Shelf';
 import { TrackRow } from '../media/TrackRow';
 import SpotlightCard from '../rb/SpotlightCard';
 import AnimatedContent from '../rb/AnimatedContent';
+import { DiceTile, MyMixTile } from './DialExtras';
 
 // ---------------------------------------------------------------------------
 // Speed dial
@@ -90,7 +91,19 @@ function DialTile({ d }: { d: DialItem }) {
   );
 }
 
-export function SpeedDial({ items, personalized }: { items: DialItem[]; personalized: boolean }) {
+export function SpeedDial({
+  items,
+  personalized,
+  favorites,
+  picks,
+}: {
+  items: DialItem[];
+  personalized: boolean;
+  /** Most-played songs; seeds My Mix. */
+  favorites: Track[];
+  /** Recommended songs the dice rolls from. */
+  picks: Track[];
+}) {
   if (!items.length) return null;
   return (
     <AnimatedContent distance={30} duration={0.7} blur={8} className="mb-12">
@@ -107,6 +120,8 @@ export function SpeedDial({ items, personalized }: { items: DialItem[]; personal
           }
         />
         <div className="grid grid-cols-3 gap-3 sm:grid-cols-4 sm:gap-4 lg:grid-cols-6">
+          <DiceTile pool={picks.length ? picks : favorites} />
+          {favorites.length > 0 && <MyMixTile pool={favorites} />}
           {items.map((d) => (
             <DialTile key={`${d.item.kind}:${d.item.id}`} d={d} />
           ))}

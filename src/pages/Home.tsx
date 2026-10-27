@@ -133,7 +133,9 @@ export default function Home() {
     const hs = baseHome.data?.sections ?? [];
     return [...(hs[0]?.items ?? []).slice(0, 4), ...(ex[0]?.items ?? []).slice(0, 4), ...(ex[1]?.items ?? []).slice(0, 4)];
   }, [explore.data, baseHome.data]);
-  const dial = useSpeedDial(fallbackDial);
+  // Dice and My Mix take the first slots, so the dial keeps to two even rows.
+  const favorites = useMemo(() => topTracks(trackStats, 30), [trackStats]);
+  const dial = useSpeedDial(fallbackDial, favorites.length ? 10 : 11);
 
   // Without history, seed quick picks from what's trending.
   const trendingSeeds = useMemo(
@@ -147,6 +149,10 @@ export default function Home() {
   );
   const coldRec = useApi<RecommendData>(!seeds.length && trendingSeeds.length ? `/recommend${q({ seeds: trendingSeeds.join(',') })}` : null);
   const recData = rec.data ?? coldRec.data;
+  const dicePicks = useMemo(() => {
+    const all = [...(recData?.quickPicks ?? []), ...(recData?.because.flatMap((b) => b.items.filter(isTrack)) ?? [])];
+    return all.filter((t, i) => all.findIndex((x) => x.id === t.id) === i);
+  }, [recData]);
 
   const seedTrack = (id: string): Track | undefined =>
     trackStats[id]?.item ?? history.find((h) => h.track.id === id)?.track;
@@ -205,7 +211,7 @@ export default function Home() {
       ) : (
         <>
           {dial.length > 0 ? (
-            <SpeedDial items={dial} personalized={personalized} />
+            <SpeedDial items={dial} personalized={personalized} favorites={favorites} picks={dicePicks} />
           ) : (
             <Skeleton className="mb-12 h-[340px] rounded-[28px]" />
           )}
