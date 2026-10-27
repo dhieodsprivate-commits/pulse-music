@@ -1,14 +1,12 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { Heart, Pencil, Plus, Trash2, ListMusic, Check, X } from 'lucide-react';
+import { Heart, Pencil, Plus, Trash2, ListMusic, Check, X, Import } from 'lucide-react';
 import { useLibrary } from '../store/library';
 import { useMotionBackgrounds, usePillColors } from '../hooks/useAppEffects';
 import { useUI, toast } from '../store/ui';
 import { usePlayer } from '../store/player';
 import type { Collection, Item } from '../lib/types';
 import { relativeDay } from '../lib/format';
-import { useApi } from '../lib/api';
-import { useAccount } from '../store/account';
 import { MediaCard } from '../components/media/MediaCard';
 import { TrackRow } from '../components/media/TrackRow';
 import { CollectionHeader, PlayButtons, TrackList, totalDuration } from '../components/media/Collection';
@@ -71,16 +69,21 @@ function PlaylistsTab() {
   const openCreate = useUI((s) => s.openCreatePlaylist);
   const navigate = useNavigate();
   const savedLists = saved.filter((c) => c.kind === 'playlist');
-  const signedIn = useAccount((s) => !!s.status?.signedIn && !s.status.expired);
-  const mine = useApi<{ items: Item[] }>(signedIn ? '/me/playlists' : null);
+  const openImport = useUI((s) => s.setImportPlaylist);
   return (
-    <>
     <div className="grid grid-cols-[repeat(auto-fill,minmax(160px,1fr))] gap-x-5 gap-y-8">
       <button type="button" onClick={() => openCreate()} className="group text-left">
         <div className="grid aspect-square place-items-center rounded-xl border-2 border-dashed border-white/15 text-ink-3 transition group-hover:border-white/40 group-hover:text-ink">
           <Plus className="h-10 w-10" />
         </div>
         <p className="mt-3 font-semibold">New playlist</p>
+      </button>
+      <button type="button" onClick={() => openImport(true)} className="group text-left">
+        <div className="relative grid aspect-square place-items-center overflow-hidden rounded-xl border border-white/10 bg-[radial-gradient(circle_at_30%_20%,rgb(30_215_96/0.28),transparent_60%),radial-gradient(circle_at_75%_85%,rgb(255_0_51/0.3),transparent_60%)] text-ink-2 transition duration-300 group-hover:-translate-y-1 group-hover:text-ink">
+          <Import className="h-10 w-10 transition-transform duration-300 group-hover:scale-110" />
+        </div>
+        <p className="mt-3 font-semibold">Import playlist</p>
+        <p className="text-sm text-ink-3">YouTube, YT Music, Spotify</p>
       </button>
       <button type="button" onClick={() => navigate('/library/liked')} className="group text-left">
         <div className="relative grid aspect-square place-items-center overflow-hidden rounded-xl bg-gradient-to-br from-brand to-brand-2 shadow-[0_10px_40px_-14px_#ff3d6e] transition-transform duration-300 group-hover:-translate-y-1">
@@ -100,27 +103,6 @@ function PlaylistsTab() {
         <MediaCard key={c.id} item={c} fluid />
       ))}
     </div>
-    {signedIn && (
-      <section className="mt-12">
-        <h3 className="mb-5 font-display text-xl font-bold">From your YouTube Music</h3>
-        {mine.data ? (
-          mine.data.items.length ? (
-            <div className="grid grid-cols-[repeat(auto-fill,minmax(160px,1fr))] gap-x-5 gap-y-8">
-              {mine.data.items.map((c) => (
-                <MediaCard key={`${c.kind}:${c.id}`} item={c} fluid />
-              ))}
-            </div>
-          ) : (
-            <p className="text-sm text-ink-3">No playlists in your YouTube Music library yet.</p>
-          )
-        ) : mine.error ? (
-          <p className="text-sm text-ink-3">Couldn&apos;t load your playlists: {mine.error.message}</p>
-        ) : (
-          <div className="skeleton h-48 rounded-2xl" />
-        )}
-      </section>
-    )}
-    </>
   );
 }
 

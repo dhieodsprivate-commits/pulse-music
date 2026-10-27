@@ -6,7 +6,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Connect, Plugin } from 'vite';
 import * as ytm from './ytm.ts';
 import { cleanTitle, getLyrics } from './lyrics.ts';
-import * as auth from './auth.ts';
+import * as importer from './importer.ts';
 import type { Item, Section, Track } from './ytm.ts';
 
 type Handler = (params: Record<string, string>, query: URLSearchParams) => Promise<unknown>;
@@ -28,7 +28,18 @@ const routes: [RegExp, Handler][] = [
   ],
   [/^\/suggest$/, (_p, q) => ytm.suggest(q.get('q') ?? '')],
   [/^\/album\/(?<id>[^/]+)$/, (p) => ytm.album(p.id)],
-  [/^\/playlist\/(?<id>[^/]+)$/, (p) => ytm.playlist(p.id)],
+  // `full=1` (imports) pages in up to 5000 tracks instead of the first few hundred.
+  [/^\/playlist\/(?<id>[^/]+)$/, (p, q) => ytm.playlist(p.id, q.get('full') ? 5000 : undefined)],
+  [/^\/import\/spotify$/, (_p, q) => importer.spotify(q.get('url') ?? '')],
+  [
+    /^\/import\/match$/,
+    (_p, q) =>
+      importer.match({
+        title: (q.get('title') ?? '').slice(0, 300),
+        artists: q.getAll('artist').slice(0, 8),
+        duration: Number(q.get('duration')) || undefined,
+      }),
+  ],
   [/^\/artist\/(?<id>[^/]+)$/, (p) => ytm.artist(p.id)],
   [/^\/upnext\/(?<id>[^/]+)$/, (p, q) => ytm.upNext(p.id, q.get('list') || undefined)],
   [/^\/related\/(?<id>[^/]+)$/, (p) => ytm.related(p.id)],
@@ -120,108 +131,6 @@ const routes: [RegExp, Handler][] = [
   ],
 ];
 
-// Account endpoints that read personal data.
-routes.push(
-  [/^\/auth\/status$/, () => ytm.me().catch(() => ({ signedIn: ytm.isSignedIn() }))],
-  [/^\/me\/playlists$/, () => ytm.myPlaylists()],
-  [/^\/me\/liked$/, () => ytm.likedSongs()],
-);
-
-type Action = (body: Record<string, unknown>) => Promise<unknown>;
-const str = (v: unknown, max = 200) => (typeof v === 'string' && v.length <= max ? v : '');
-
-/** State-changing endpoints (POST only, same-origin only). */
-const actions: [RegExp, Action][] = [
-  [
-    /^\/auth\/cookie$/,
-    async (b) => {
-      const result = await auth.connectCookie(str(b.cookie, 20_000));
-      if (result.ok) ytm.onAuthChanged();
-      return result;
-    },
-  ],
-  [
-    /^\/auth\/logout$/,
-    async () => {
-      auth.clearAuth();
-      ytm.onAuthChanged();
-      return { ok: true };
-    },
-  ],
-  [
-    /^\/me\/rate$/,
-    async (b) => {
-      const id = str(b.id, 80);
-      if (!ID.test(id)) throw new HttpError(400, 'Invalid id');
-      return ytm.rate(id, b.like === true);
-    },
-  ],
-  [
-    /^\/me\/history$/,
-    async (b) => {
-      const id = str(b.id, 80);
-      if (!ID.test(id)) throw new HttpError(400, 'Invalid id');
-      return ytm.addToHistory(id);
-    },
-  ],
-  [
-    /^\/me\/playlist-add$/,
-    async (b) => {
-      const playlistId = str(b.playlistId, 80);
-      const ids = Array.isArray(b.ids) ? b.ids.filter((x): x is string => typeof x === 'string' && ID.test(x)).slice(0, 200) : [];
-      if (!ID.test(playlistId) || !ids.length) throw new HttpError(400, 'Invalid playlist or tracks');
-      return ytm.addToYtPlaylist(playlistId, ids);
-    },
-  ],
-];
-
-class HttpError extends Error {
-  status: number;
-  constructor(status: number, message: string) {
-    super(message);
-    this.status = status;
-  }
-}
-
-function readJson(req: IncomingMessage, limit = 64 * 1024): Promise<Record<string, unknown>> {
-  return new Promise((resolve, reject) => {
-    let size = 0;
-    const chunks: Buffer[] = [];
-    req.on('data', (c: Buffer) => {
-      size += c.length;
-      if (size > limit) {
-        reject(new HttpError(413, 'Request too large'));
-        req.destroy();
-        return;
-      }
-      chunks.push(c);
-    });
-    req.on('end', () => {
-      if (!chunks.length) return resolve({});
-      try {
-        const v = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-        resolve(v && typeof v === 'object' ? v : {});
-      } catch {
-        reject(new HttpError(400, 'Invalid JSON'));
-      }
-    });
-    req.on('error', reject);
-  });
-}
-
-/** Blocks other websites from driving this local server (CSRF). */
-function sameOrigin(req: IncomingMessage): boolean {
-  if (req.headers['x-pulse'] !== '1') return false;
-  const origin = req.headers.origin;
-  if (!origin) return true;
-  try {
-    const o = new URL(origin);
-    return (o.hostname === 'localhost' || o.hostname === '127.0.0.1') && o.host === req.headers.host;
-  } catch {
-    return false;
-  }
-}
-
 function send(res: ServerResponse, status: number, body: unknown) {
   const json = JSON.stringify(body);
   res.statusCode = status;
@@ -271,20 +180,6 @@ async function handle(req: IncomingMessage, res: ServerResponse, next: () => voi
   const path = url.pathname.slice(4);
   if (req.method === 'GET' && path === '/art') return art(url.searchParams.get('u'), res);
 
-  if (req.method === 'POST') {
-    if (!sameOrigin(req)) return send(res, 403, { error: 'Forbidden' });
-    const action = actions.find(([re]) => re.test(path));
-    if (!action) return send(res, 404, { error: 'Not found' });
-    try {
-      const body = await readJson(req);
-      return send(res, 200, await action[1](body));
-    } catch (err) {
-      const status = err instanceof HttpError ? err.status : 502;
-      const message = err instanceof Error ? err.message : String(err);
-      if (status >= 500) console.error(`[api] POST ${path} failed:`, message);
-      return send(res, status, { error: message });
-    }
-  }
   if (req.method !== 'GET') return send(res, 405, { error: 'Method not allowed' });
 
   for (const [re, fn] of routes) {
@@ -299,18 +194,6 @@ async function handle(req: IncomingMessage, res: ServerResponse, next: () => voi
     } catch (first) {
       // Sessions occasionally go stale; one fresh retry fixes nearly all of these.
       ytm.resetSession();
-      // A signed-in request YouTube rejects outright usually means the saved
-      // session expired: serve anonymous data and flag it so the UI can ask.
-      const firstMsg = first instanceof Error ? first.message : String(first);
-      if (ytm.isSignedIn() && !ytm.isAuthBroken() && /status code 40[013]/.test(firstMsg)) {
-        try {
-          const value = await ytm.runAnonymously(() => fn(params, url.searchParams));
-          ytm.markAuthBroken();
-          return send(res, 200, value);
-        } catch {
-          /* not an auth problem; fall through to the normal retry */
-        }
-      }
       try {
         return send(res, 200, await fn(params, url.searchParams));
       } catch (err) {

@@ -89,7 +89,7 @@ export function useSeeds(): string[] {
       if (seeds.length >= 3) break;
       if (!seeds.includes(h.track.id)) seeds.push(h.track.id);
     }
-    // New here but signed in? Liked songs (imported from the account) are great seeds.
+    // Few listens yet? Liked songs are great seeds.
     for (const t of likes) {
       if (seeds.length >= 3) break;
       if (!seeds.includes(t.id)) seeds.push(t.id);

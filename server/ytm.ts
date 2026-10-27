@@ -5,9 +5,7 @@
  * into small, stable JSON shapes the client can rely on. Every public function
  * returns plain objects only — no youtubei.js classes leak out.
  */
-import { AsyncLocalStorage } from 'node:async_hooks';
-import type { Innertube } from 'youtubei.js';
-import { createSession, loadAuth, readAccount } from './auth.ts';
+import { Innertube } from 'youtubei.js';
 
 // ---------------------------------------------------------------------------
 // Public shapes (mirrored in src/lib/types.ts)
@@ -52,28 +50,10 @@ export interface Section {
 // ---------------------------------------------------------------------------
 
 let session: Promise<Innertube> | null = null;
-let anonSession: Promise<Innertube> | null = null;
-/** Bumped on sign-in/out so cached personalized data never leaks across accounts. */
-let authGeneration = 0;
-/** Set when YouTube stops accepting the stored session; we then serve anonymous data. */
-let authBroken = false;
-/** Lets a single request run anonymously without affecting concurrent ones. */
-const anonScope = new AsyncLocalStorage<true>();
-
-function anon(): Promise<Innertube> {
-  if (!anonSession) {
-    anonSession = createSession(null).catch((err) => {
-      anonSession = null;
-      throw err;
-    });
-  }
-  return anonSession;
-}
 
 function yt(): Promise<Innertube> {
-  if (anonScope.getStore() || authBroken || !loadAuth()) return anon();
   if (!session) {
-    session = createSession().catch((err) => {
+    session = Innertube.create({ retrieve_player: false, generate_session_locally: true }).catch((err) => {
       session = null;
       throw err;
     });
@@ -81,31 +61,9 @@ function yt(): Promise<Innertube> {
   return session;
 }
 
-/** Drops the current InnerTube sessions so the next call starts fresh. */
+/** Drops the current InnerTube session so the next call starts fresh. */
 export function resetSession() {
   session = null;
-  anonSession = null;
-}
-
-/** Call after signing in or out: new session, empty cache. */
-export function onAuthChanged() {
-  authGeneration++;
-  authBroken = false;
-  session = null;
-  cache.clear();
-}
-
-export const isSignedIn = () => loadAuth() !== null;
-export const isAuthBroken = () => authBroken && isSignedIn();
-export const runAnonymously = <T,>(fn: () => Promise<T>) => anonScope.run(true, fn);
-
-/** The stored session stopped working: serve anonymous data until the user signs in again. */
-export function markAuthBroken() {
-  if (authBroken) return;
-  authBroken = true;
-  authGeneration++;
-  cache.clear();
-  console.warn('[auth] YouTube rejected the saved session; using anonymous mode until you sign in again.');
 }
 
 // ---------------------------------------------------------------------------
@@ -114,8 +72,7 @@ export function markAuthBroken() {
 
 const cache = new Map<string, { at: number; value: unknown }>();
 
-async function cached<T>(rawKey: string, ttlMs: number, fn: () => Promise<T>): Promise<T> {
-  const key = `${authGeneration}|${rawKey}`;
+async function cached<T>(key: string, ttlMs: number, fn: () => Promise<T>): Promise<T> {
   const hit = cache.get(key);
   if (hit && Date.now() - hit.at < ttlMs) return hit.value as T;
   const value = await fn();
@@ -178,10 +135,13 @@ function pickThumb(thumbs: AnyNode, size = 544): string | undefined {
   return upscale(url, size);
 }
 
+/** Some uploads' author is the whole "Channel • 854K views • 19 hours ago" line; keep the name. */
+const artistName = (s: unknown) => String(s ?? '').split(/\s+•\s+|\n/)[0].trim();
+
 const cleanArtists = (list: AnyNode): ArtistRef[] =>
   (Array.isArray(list) ? list : [])
-    .filter((a) => a?.name && a.name.trim() && !/^\s*[•,&]\s*$/.test(a.name))
-    .map((a) => ({ name: String(a.name).trim(), id: a.channel_id || undefined }));
+    .filter((a) => a?.name && artistName(a.name) && !/^\s*[•,&]\s*$/.test(a.name))
+    .map((a) => ({ name: artistName(a.name), id: a.channel_id || undefined }));
 
 /** Splits a "Song • Artist • 3.4M plays" style subtitle into its runs. */
 const subtitleParts = (t: AnyNode): string[] =>
@@ -209,7 +169,7 @@ function fromListItem(n: AnyNode, fallbackThumb?: string, fallbackAlbum?: Track[
   if (type === 'song' || type === 'video' || type === 'non_music_track') {
     if (!n.id || !n.title) return null;
     const artists = cleanArtists(n.artists?.length ? n.artists : n.authors);
-    if (!artists.length && n.author?.name) artists.push({ name: n.author.name, id: n.author.channel_id });
+    if (!artists.length && n.author?.name) artists.push({ name: artistName(n.author.name), id: n.author.channel_id });
     return {
       kind: type === 'song' || (type === 'video' && fallbackAlbum) ? 'song' : 'video',
       id: n.id,
@@ -269,7 +229,7 @@ function fromTwoRowItem(n: AnyNode): Item | null {
 
   if (type === 'song' || type === 'video') {
     const artists = cleanArtists(n.artists);
-    if (!artists.length && n.author?.name) artists.push({ name: n.author.name, id: n.author.channel_id });
+    if (!artists.length && n.author?.name) artists.push({ name: artistName(n.author.name), id: n.author.channel_id });
     if (!artists.length) {
       const runs = parts.filter((p) => !/^(Song|Video|Single|EP)$/i.test(p) && !/views?|plays?$/i.test(p));
       if (runs[0]) artists.push({ name: runs[0] });
@@ -511,16 +471,17 @@ export async function album(id: string) {
   });
 }
 
-export async function playlist(rawId: string) {
+/** `max` caps how many tracks are paged in (imports ask for far more than browsing). */
+export async function playlist(rawId: string, max = 400) {
   const id = playlistId(rawId);
-  return cached(`playlist:${id}`, 20 * MIN, async () => {
+  return cached(`playlist:${id}:${max}`, 20 * MIN, async () => {
     const client = await yt();
     let p: AnyNode = await client.music.getPlaylist(id);
     const h: AnyNode = p.header ?? {};
     const thumb = pickThumb(h.thumbnail ?? p.background, 800);
     const tracks: Track[] = compact((p.contents ?? []).map((n: AnyNode) => fromListItem(n))) as Track[];
-    // Pull a few continuation pages so long playlists are actually useful.
-    for (let i = 0; i < 4 && p.has_continuation && tracks.length < 400; i++) {
+    // Pull continuation pages (~100 tracks each) so long playlists are actually useful.
+    for (let i = 0; i < Math.ceil(max / 100) && p.has_continuation && tracks.length < max; i++) {
       try {
         p = await p.getContinuation();
         tracks.push(...(compact((p.contents ?? p.items ?? []).map((n: AnyNode) => fromListItem(n))) as Track[]));
@@ -634,78 +595,4 @@ export async function related(videoId: string) {
       return { sections: [] as Section[], about: null };
     }
   });
-}
-
-// ---------------------------------------------------------------------------
-// Signed-in account features
-// ---------------------------------------------------------------------------
-
-export async function me() {
-  const auth = loadAuth();
-  if (!auth) return { signedIn: false as const };
-  if (authBroken) return { signedIn: true as const, expired: true, account: auth.account ?? null };
-  if (auth.account) return { signedIn: true as const, account: auth.account };
-  return cached('me', 30 * MIN, async () => ({ signedIn: true as const, account: await readAccount(await yt()) }));
-}
-
-/** Personal endpoints need a working session; say why when there isn't one. */
-function requireAccount() {
-  if (!isSignedIn()) throw new Error('Not signed in to YouTube Music.');
-  if (authBroken) throw new Error('Your YouTube Music session expired. Sign in again.');
-}
-
-/** The user's playlists from their YouTube Music library. */
-export async function myPlaylists() {
-  if (!isSignedIn() || authBroken) return { items: [] as Item[] };
-  return cached('my-playlists', 5 * MIN, async () => {
-    const client = await yt();
-    const lib: AnyNode = await client.music.getLibrary();
-    const items: Item[] = [];
-    const collect = (n: AnyNode) => {
-      const it = fromAny(n);
-      if (it && (it.kind === 'playlist' || it.kind === 'album')) items.push(it);
-    };
-    for (const block of lib.contents ?? []) {
-      for (const n of block.contents ?? block.items ?? []) collect(n);
-    }
-    // "New playlist" tiles and similar have no id and are dropped by fromAny.
-    return { items: dedupe(items) };
-  });
-}
-
-export async function likedSongs() {
-  if (!isSignedIn() || authBroken) return { tracks: [] as Track[] };
-  return cached('liked', 3 * MIN, async () => {
-    const data = await playlist('LM');
-    return { tracks: data.tracks };
-  });
-}
-
-export async function rate(videoId: string, like: boolean) {
-  requireAccount();
-  const client = await yt();
-  if (like) await client.interact.like(videoId);
-  else await client.interact.removeRating(videoId);
-  for (const k of [...cache.keys()]) if (k.endsWith('|liked') || k.includes('|playlist:LM')) cache.delete(k);
-  return { ok: true };
-}
-
-/**
- * Reports a listen to YouTube so the account's watch history (and therefore
- * YouTube Music's recommendations) reflect what's played in Pulse.
- */
-export async function addToHistory(videoId: string) {
-  requireAccount();
-  const client = await yt();
-  const info: AnyNode = await client.music.getInfo(videoId);
-  await info.addToWatchHistory();
-  return { ok: true };
-}
-
-export async function addToYtPlaylist(playlistId: string, videoIds: string[]) {
-  requireAccount();
-  const client = await yt();
-  await client.playlist.addVideos(playlistId, videoIds);
-  for (const k of [...cache.keys()]) if (k.includes(`|playlist:${playlistId}`)) cache.delete(k);
-  return { ok: true };
 }

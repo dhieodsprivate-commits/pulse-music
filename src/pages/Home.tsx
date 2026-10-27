@@ -8,7 +8,6 @@ import { useListenAgain, useMixes, useSeeds, useSpeedDial, topTracks } from '../
 import { useLibrary } from '../store/library';
 import { usePlayer, useCurrentTrack } from '../store/player';
 import { useUI } from '../store/ui';
-import { useAccount } from '../store/account';
 import { useMotionBackgrounds, useStudio, useTweenedColors } from '../hooks/useAppEffects';
 import { Shelf, SectionShelf, ShelfSkeleton } from '../components/media/Shelf';
 import { BecauseHeader, EmptyTaste, MixedForYou, QuickPicks, SpeedDial } from '../components/home/HomeSections';
@@ -124,7 +123,6 @@ export default function Home() {
   const trackStats = useLibrary((s) => s.trackStats);
   const listenAgain = useListenAgain();
   const mixes = useMixes();
-  const signedIn = useAccount((s) => !!s.status?.signedIn && !s.status.expired);
   const personalized = history.length > 0;
 
   // Fallback content for new listeners: trending + new releases.
@@ -168,14 +166,13 @@ export default function Home() {
           <ShelfSkeleton />
         </>
       )}
-      {baseHome.data?.sections.map((s, i) => {
-        const subtitle = s.subtitle ?? (signedIn && i === 0 ? 'From your YouTube Music' : undefined);
+      {baseHome.data?.sections.map((s) => {
         const songs = s.items.filter(isTrack);
         // Song-heavy shelves (YouTube Music's own "Quick picks") read best as the row grid.
         if (songs.length >= 8 && songs.length === s.items.length) {
-          return <QuickPicks key={s.title} tracks={songs} title={s.title} subtitle={subtitle} />;
+          return <QuickPicks key={s.title} tracks={songs} title={s.title} subtitle={s.subtitle} />;
         }
-        return <Shelf key={s.title} title={s.title} subtitle={subtitle} items={s.items} queueTitle={s.title} />;
+        return <Shelf key={s.title} title={s.title} subtitle={s.subtitle} items={s.items} queueTitle={s.title} />;
       })}
     </>
   );
@@ -216,10 +213,7 @@ export default function Home() {
             <Skeleton className="mb-12 h-[340px] rounded-[28px]" />
           )}
 
-          {!personalized && !signedIn && <EmptyTaste />}
-
-          {/* Signed in: the account's own personalized shelves lead the page. */}
-          {signedIn && ytmShelves}
+          {!personalized && <EmptyTaste />}
 
           {recData ? (
             <QuickPicks
@@ -249,7 +243,7 @@ export default function Home() {
             <Shelf title="Recommended playlists" items={recData.playlists} />
           )}
 
-          {!signedIn && ytmShelves}
+          {ytmShelves}
           {explore.data?.sections.map((s) => <SectionShelf key={`ex-${s.title}`} section={s} />)}
         </>
       )}

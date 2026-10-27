@@ -12,6 +12,10 @@ contextBridge.exposeInMainWorld('pulse', {
   gpu: (pref) => ipcRenderer.invoke('pulse:gpu', pref),
   relaunch: () => ipcRenderer.invoke('pulse:relaunch'),
   focusMain: () => ipcRenderer.invoke('pulse:focus-main'),
-  googleLogin: () => ipcRenderer.invoke('pulse:google-login'),
-  googleLogout: () => ipcRenderer.invoke('pulse:google-logout'),
+  mediaKeys: (on) => ipcRenderer.invoke('pulse:media-keys', on),
+  onMediaKey: (cb) => {
+    const listener = (_e, action) => cb(action);
+    ipcRenderer.on('pulse:media', listener);
+    return () => ipcRenderer.removeListener('pulse:media', listener);
+  },
 });

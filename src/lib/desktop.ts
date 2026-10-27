@@ -2,6 +2,7 @@ import type { MiniPrefs } from './sync';
 
 /** Bridge to the Electron shell (undefined when running in a normal browser). */
 export type GlassMaterial = 'acrylic' | 'mica' | 'none';
+export type MediaKeyAction = 'toggle' | 'play' | 'pause' | 'next' | 'prev' | 'stop';
 
 interface PulseBridge {
   isDesktop: true;
@@ -16,9 +17,10 @@ interface PulseBridge {
   gpu: (pref?: 'high' | 'auto') => Promise<{ saved: 'high' | 'auto'; running: 'high' | 'auto'; active: string | null }>;
   relaunch: () => Promise<void>;
   focusMain: () => Promise<void>;
-  /** Opens Google's sign-in in an isolated window; resolves once YouTube Music accepts it. */
-  googleLogin: () => Promise<{ ok: boolean; error?: string; account?: { name: string; handle?: string; photo?: string } | null }>;
-  googleLogout: () => Promise<{ ok: boolean }>;
+  /** Claims (or releases) the keyboard's media keys system-wide. */
+  mediaKeys: (on: boolean) => Promise<void>;
+  /** Subscribes to media key presses; returns an unsubscribe function. */
+  onMediaKey: (cb: (action: MediaKeyAction) => void) => () => void;
 }
 
 declare global {

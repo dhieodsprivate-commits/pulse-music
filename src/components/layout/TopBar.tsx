@@ -8,7 +8,6 @@ import { useUI } from '../../store/ui';
 import { Logo } from './Sidebar';
 import { cx } from '../ui/primitives';
 import { desktop, isDesktop } from '../../lib/desktop';
-import { AccountButton } from '../overlays/AccountDialog';
 
 function SearchBox() {
   const navigate = useNavigate();
@@ -208,7 +207,7 @@ function Highlight({ text, query }: { text: string; query: string }) {
   );
 }
 
-/** Next to the account button: the mini player (desktop app) and the Settings page. */
+/** Top-right: the mini player (desktop app) and the Settings page. */
 function QuickButtons() {
   const navigate = useNavigate();
   const { pathname } = useLocation();
@@ -284,7 +283,6 @@ export function TopBar({ scrolled }: { scrolled: boolean }) {
           <Search className="h-5 w-5" />
         </button>
       </div>
-      <AccountButton />
       <QuickButtons />
     </header>
   );

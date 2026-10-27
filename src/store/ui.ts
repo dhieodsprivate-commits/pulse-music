@@ -38,6 +38,7 @@ interface UIState {
   addToPlaylist: Track[] | null;
   createPlaylist: { tracks: Track[] } | null;
   shortcuts: boolean;
+  importPlaylist: boolean;
   palette: Palette;
   /** Element the video player should overlay when video mode is visible. */
   videoSlot: HTMLElement | null;
@@ -56,6 +57,7 @@ interface UIState {
   openCreatePlaylist: (tracks?: Track[]) => void;
   closeCreatePlaylist: () => void;
   setShortcuts: (open: boolean) => void;
+  setImportPlaylist: (open: boolean) => void;
   setPalette: (p: Palette) => void;
   setVideoSlot: (el: HTMLElement | null) => void;
   focusSearch: () => void;
@@ -73,6 +75,7 @@ export const useUI = create<UIState>()((set) => ({
   addToPlaylist: null,
   createPlaylist: null,
   shortcuts: false,
+  importPlaylist: false,
   palette: DEFAULT_PALETTE,
   videoSlot: null,
   searchFocus: 0,
@@ -90,6 +93,7 @@ export const useUI = create<UIState>()((set) => ({
   openCreatePlaylist: (tracks = []) => set({ createPlaylist: { tracks }, addToPlaylist: null, menu: null }),
   closeCreatePlaylist: () => set({ createPlaylist: null }),
   setShortcuts: (open) => set({ shortcuts: open }),
+  setImportPlaylist: (open) => set({ importPlaylist: open, menu: null }),
   setPalette: (palette) => set({ palette }),
   setVideoSlot: (videoSlot) => set({ videoSlot }),
   focusSearch: () => set((s) => ({ searchFocus: s.searchFocus + 1, nowPlaying: false })),

@@ -28,9 +28,9 @@ Then just open **Pulse Music** like any other app.
 ## Use
 
 - **Play music:** search at the top, or pick something on Home. Click the player bar at the bottom to open Now playing (lyrics, queue, related).
-- **Sign in (optional):** click **Sign in** at the top right and log in on Google's own page. Home, radio and recommendations then come from your YouTube Music account. Without signing in, Pulse still recommends music from what you listen to.
+- **Import a playlist:** Library → **Import playlist**, then paste a YouTube, YouTube Music or Spotify playlist link. It's copied into your Pulse library. Spotify songs are looked up on YouTube Music one by one (edits like slowed + reverb or sped up are matched to uploads of that edit), and Spotify links import at most the first 100 songs.
 - **Settings (⚙ gear icon):** window glass (Acrylic, Mica or Solid), transparency, film grain, animated backgrounds, showing the app behind Now playing, and the mini player.
-- **Keyboard:** press `?` for all shortcuts. Space plays/pauses, N/P skip, ←/→ seek, `/` searches.
+- **Keyboard:** press `?` for all shortcuts. Space plays/pauses, N/P skip, ←/→ seek, `/` searches. Your keyboard's media keys (⏮ ⏯ ⏭) work too, even when Pulse is in the background.
 
 **Update to the latest version:** `git pull`, then `npm install`, then open the app as usual.
 
@@ -42,11 +42,9 @@ Then just open **Pulse Music** like any other app.
 | Desktop app with hot reload (for development) | `npm run app:dev` |
 | In a normal browser | `npm run dev` → http://localhost:5173 |
 
-In a browser, sign in by pasting your music.youtube.com cookie (the Sign in dialog explains how).
-
 ## Features
 
-- **Speed dial, Quick picks, Mixed for you, Listen again, Because you listened to…**: built from your listening, even without an account.
+- **Speed dial, Quick picks, Mixed for you, Listen again, Because you listened to…**: built from your listening. There is no sign-in: everything stays on your PC.
 - **Lyrics that follow the song**: time-synced (LRCLIB), with a word-by-word highlight. Click any line to jump there, and nudge the sync ±0.25s per song.
 - **Glass that reacts**: the window takes on the colours of the current song and of each album, artist or playlist you open.
 - **Mini player**: a floating player in four sizes (Compact, Standard, Large, and an iPod with a click wheel you spin for volume), with a look, opacity, always-on-top, and its own bloom and smoke lights (top-bar mini player button; options in Settings → Mini player).
@@ -55,12 +53,11 @@ In a browser, sign in by pasting your music.youtube.com cookie (the Sign in dial
 
 ## Privacy
 
-- Your sign-in session is stored only on your PC (in `.auth/` in this folder, which is never uploaded to git) and is only sent to Google/YouTube.
+- Pulse has no sign-in and no account: it only uses YouTube Music's public data.
 - Your library, playlists and history stay in the app's local storage.
-- The local server only accepts state-changing requests from the app itself.
 
 ## Project layout
 
-- `server/`: YouTube Music data (youtubei.js), lyrics and account sign-in, served as `/api` by a Vite plugin
+- `server/`: YouTube Music data (youtubei.js), lyrics and playlist import, served as `/api` by a Vite plugin
 - `src/`: the React app (`components/rb` holds the React Bits components)
-- `electron/`: the desktop shell (window glass, mini player, Google sign-in window)
+- `electron/`: the desktop shell (window glass, mini player, media keys)

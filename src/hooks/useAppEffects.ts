@@ -4,7 +4,7 @@ import { useUI } from '../store/ui';
 import { useLibrary } from '../store/library';
 import { extractPalette, DEFAULT_PALETTE } from '../lib/color';
 import { artistNames } from '../lib/format';
-import { desktop } from '../lib/desktop';
+import { desktop, type MediaKeyAction } from '../lib/desktop';
 
 /** Extracts the current artwork's palette and exposes it as CSS variables. */
 export function useDynamicTheme() {
@@ -104,20 +104,58 @@ export function useMediaSession() {
         /* unsupported action */
       }
     };
-    set('play', () => p().play());
-    set('pause', () => p().pause());
-    set('nexttrack', () => p().next());
-    set('previoustrack', () => p().prev());
+    set('play', () => mediaKey('play'));
+    set('pause', () => mediaKey('pause'));
+    set('stop', () => mediaKey('stop'));
+    set('nexttrack', () => mediaKey('next'));
+    set('previoustrack', () => mediaKey('prev'));
     set('seekto', (d) => d.seekTime !== undefined && p().seek(d.seekTime));
     set('seekforward', () => p().seek(p().currentTime + 10));
     set('seekbackward', () => p().seek(Math.max(0, p().currentTime - 10)));
     return () => {
-      (['play', 'pause', 'nexttrack', 'previoustrack', 'seekto', 'seekforward', 'seekbackward'] as const).forEach((a) =>
+      (['play', 'pause', 'stop', 'nexttrack', 'previoustrack', 'seekto', 'seekforward', 'seekbackward'] as const).forEach((a) =>
         set(a, null),
       );
     };
   }, []);
+
+  // Desktop: hold the keyboard's media keys while there's something to control.
+  const hasTrack = !!track;
+  useEffect(() => {
+    if (!desktop) return;
+    void desktop.mediaKeys(hasTrack);
+  }, [hasTrack]);
+  useEffect(() => desktop?.onMediaKey(mediaKey), []);
 }
+
+let lastMedia = { group: '', at: 0 };
+
+/**
+ * Handles a keyboard media key. One press can arrive twice (Windows' media
+ * controls and Pulse's own hotkey), so a repeat within 350ms is dropped.
+ */
+function mediaKey(action: MediaKeyAction) {
+  const group = action === 'next' || action === 'prev' ? action : 'playback';
+  const now = performance.now();
+  if (lastMedia.group === group && now - lastMedia.at < 350) return;
+  lastMedia = { group, at: now };
+  const p = usePlayer.getState();
+  if (action === 'toggle') p.toggle();
+  else if (action === 'play') p.play();
+  else if (action === 'pause' || action === 'stop') p.pause();
+  else if (action === 'next') p.next();
+  else p.prev();
+}
+
+/** Keyboard media keys as the browser reports them to the focused page. */
+const MEDIA_KEY_NAMES: Record<string, MediaKeyAction> = {
+  MediaPlayPause: 'toggle',
+  MediaPlay: 'play',
+  MediaPause: 'pause',
+  MediaStop: 'stop',
+  MediaTrackNext: 'next',
+  MediaTrackPrevious: 'prev',
+};
 
 const isTyping = (el: EventTarget | null) => {
   const n = el as HTMLElement | null;
@@ -130,6 +168,10 @@ export function useShortcuts(focusSearch: () => void) {
   focusRef.current = focusSearch;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (MEDIA_KEY_NAMES[e.key]) {
+        e.preventDefault();
+        return mediaKey(MEDIA_KEY_NAMES[e.key]);
+      }
       if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || isTyping(e.target)) return;
       const p = usePlayer.getState();
       const ui = useUI.getState();

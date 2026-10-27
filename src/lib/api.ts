@@ -29,28 +29,6 @@ export async function api<T>(path: string, { fresh = false, maxAgeMs = 5 * 60_00
   return p;
 }
 
-/** State-changing call to the local server (the header proves it's us, not another site). */
-export async function post<T>(path: string, body: unknown = {}): Promise<T> {
-  const res = await fetch(`/api${path}`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'X-Pulse': '1' },
-    body: JSON.stringify(body),
-  });
-  const data = await res.json().catch(() => null);
-  if (!res.ok) throw new ApiError(data?.error ?? `Request failed (${res.status})`, res.status);
-  return data as T;
-}
-
-/** Forget everything fetched so far (after signing in or out). */
-export function clearApiCache() {
-  cache.clear();
-  cacheEpoch++;
-  epochListeners.forEach((fn) => fn());
-}
-
-let cacheEpoch = 0;
-const epochListeners = new Set<() => void>();
-
 /** Peeks at the cache without fetching — lets pages paint instantly on back nav. */
 export const cachedValue = <T,>(path: string): T | undefined => cache.get(path)?.data as T | undefined;
 
@@ -86,15 +64,6 @@ export function useApi<T>(path: string | null): QueryState<T> {
       alive.current = false;
     };
   }, [path, nonce]);
-
-  // Refetch everything on screen after an account change.
-  useEffect(() => {
-    const bump = () => setNonce((n) => n + 1);
-    epochListeners.add(bump);
-    return () => {
-      epochListeners.delete(bump);
-    };
-  }, []);
 
   const data = state.path === path ? state.data : undefined;
   const error = state.path === path ? state.error : null;

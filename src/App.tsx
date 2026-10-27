@@ -5,8 +5,6 @@ import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { gsap } from 'gsap';
 import { useDesktopGlass, useDynamicTheme, useMediaSession, useShortcuts } from './hooks/useAppEffects';
 import { useMiniHost } from './hooks/useMiniHost';
-import { startAccountSync, useAccount } from './store/account';
-import { AccountDialog } from './components/overlays/AccountDialog';
 import { useLibrary } from './store/library';
 import { useUI } from './store/ui';
 import { mainScrollRef } from './lib/scroll';
@@ -18,6 +16,7 @@ import { PlayerHost } from './components/player/PlayerHost';
 import { NowPlaying } from './components/player/NowPlaying';
 import { ContextMenu } from './components/overlays/ContextMenu';
 import { AddToPlaylistDialog, CreatePlaylistDialog, ShortcutsDialog, Toaster } from './components/overlays/Dialogs';
+import { ImportPlaylistDialog } from './components/overlays/ImportDialog';
 import { ErrorState } from './components/ui/primitives';
 import { Boundary } from './components/ui/Boundary';
 import { toast } from './store/ui';
@@ -56,10 +55,6 @@ export default function App() {
   useDesktopGlass();
   useMiniHost();
 
-  useEffect(() => {
-    void useAccount.getState().refresh();
-    return startAccountSync();
-  }, []);
   useMediaSession();
   useShortcuts(() => {
     if (window.innerWidth < 640 && location.pathname !== '/search') navigate('/search');
@@ -190,7 +185,7 @@ export default function App() {
         <CreatePlaylistDialog />
         <AddToPlaylistDialog />
         <ShortcutsDialog />
-        <AccountDialog />
+        <ImportPlaylistDialog />
         <Toaster />
       </Boundary>
     </ClickSpark>

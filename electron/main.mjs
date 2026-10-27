@@ -5,8 +5,8 @@
  * and shows the UI in a frameless window whose background is real Windows 11
  * glass (Acrylic / Mica), so the desktop shows through the translucent UI.
  */
-import { app, BrowserWindow, desktopCapturer, ipcMain, nativeTheme, screen, session, shell } from 'electron';
-import { existsSync, readFileSync, statSync, readdirSync, writeFileSync, mkdirSync } from 'node:fs';
+import { app, BrowserWindow, desktopCapturer, globalShortcut, ipcMain, nativeTheme, screen, session, shell } from 'electron';
+import { existsSync, readFileSync, statSync, readdirSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -264,108 +264,6 @@ function openMini() {
 }
 
 // ---------------------------------------------------------------------------
-// YouTube Music account: sign in on Google's own page in an isolated window,
-// then hand the resulting music.youtube.com session to the local server.
-// ---------------------------------------------------------------------------
-
-const LOGIN_PARTITION = 'persist:pulse-google';
-const loginSession = () => session.fromPartition(LOGIN_PARTITION);
-const SIGNIN_URL =
-  'https://accounts.google.com/ServiceLogin?service=youtube&uilel=3&continue=' +
-  encodeURIComponent('https://www.youtube.com/signin?action_handle_signin=true&app=desktop&next=https%3A%2F%2Fmusic.youtube.com%2F');
-
-async function cookieHeader() {
-  const cookies = await loginSession().cookies.get({ url: 'https://music.youtube.com' });
-  return cookies.map((c) => `${c.name}=${c.value}`).join('; ');
-}
-
-const hasSignedInCookie = (cookie) => /(^|;\s*)(SAPISID|__Secure-3PAPISID)=/.test(cookie);
-
-async function pushSessionToServer() {
-  const cookie = await cookieHeader();
-  if (!hasSignedInCookie(cookie)) return { ok: false, error: 'Not signed in yet.' };
-  const res = await fetch(`${ORIGIN}/api/auth/cookie`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'X-Pulse': '1' },
-    body: JSON.stringify({ cookie }),
-  });
-  return res.json();
-}
-
-let loginWindow = null;
-
-function googleLogin() {
-  if (loginWindow && !loginWindow.isDestroyed()) {
-    loginWindow.focus();
-    return Promise.resolve({ ok: false, error: 'Sign-in is already open.' });
-  }
-  return new Promise((resolve) => {
-    let settled = false;
-    const finish = (result) => {
-      if (settled) return;
-      settled = true;
-      resolve(result);
-      if (loginWindow && !loginWindow.isDestroyed()) loginWindow.close();
-    };
-    loginWindow = new BrowserWindow({
-      width: 480,
-      height: 720,
-      parent: win ?? undefined,
-      title: 'Sign in to YouTube Music',
-      autoHideMenuBar: true,
-      backgroundColor: '#101016',
-      icon: path.join(root, 'public', 'pulse.ico'),
-      webPreferences: { partition: LOGIN_PARTITION, contextIsolation: true, sandbox: true },
-    });
-    const wc = loginWindow.webContents;
-    // Keep Google's popups (help, account chooser) inside this window.
-    wc.setWindowOpenHandler(({ url }) => {
-      void wc.loadURL(url);
-      return { action: 'deny' };
-    });
-    let redirected = false;
-    const check = async (url) => {
-      if (!/^https:\/\/music\.youtube\.com\//.test(url)) return;
-      const result = await pushSessionToServer().catch((err) => ({ ok: false, error: String(err?.message ?? err) }));
-      if (result.ok) finish(result);
-      else if (/Not signed in/.test(result.error ?? '')) {
-        // Landed on YouTube Music signed out: send them to Google once; after
-        // that let them use YouTube Music's own "Sign in" button (no loops).
-        if (!redirected) {
-          redirected = true;
-          void wc.loadURL(SIGNIN_URL);
-        }
-      } else finish(result);
-    };
-    wc.on('did-navigate', (_e, url) => void check(url));
-    wc.on('did-navigate-in-page', (_e, url) => void check(url));
-    loginWindow.on('closed', () => {
-      loginWindow = null;
-      finish({ ok: false, error: 'Sign-in was closed.' });
-    });
-    void loginWindow.loadURL(SIGNIN_URL);
-  });
-}
-
-/**
- * YouTube rotates some session cookies; visiting music.youtube.com in the
- * sign-in session refreshes them, and we pass the fresh set to the server.
- */
-async function refreshAccountSession() {
-  try {
-    if (!hasSignedInCookie(await cookieHeader())) return;
-    const status = await fetch(`${ORIGIN}/api/auth/status`).then((r) => r.json());
-    if (!status?.signedIn) return; // signed out in Pulse — don't resurrect it
-    const hidden = new BrowserWindow({ show: false, webPreferences: { partition: LOGIN_PARTITION, sandbox: true } });
-    await Promise.race([hidden.loadURL('https://music.youtube.com/'), new Promise((r) => setTimeout(r, 20000))]).catch(() => {});
-    hidden.destroy();
-    await pushSessionToServer();
-  } catch (err) {
-    console.warn('[account] refresh failed:', err?.message ?? err);
-  }
-}
-
-// ---------------------------------------------------------------------------
 // IPC
 // ---------------------------------------------------------------------------
 
@@ -409,11 +307,27 @@ ipcMain.handle('pulse:mini-window', (_e, prefs) => {
   writeState({ miniWindow: { size, opacity, onTop } });
   applyMiniPrefs();
 });
-ipcMain.handle('pulse:google-login', () => googleLogin());
-ipcMain.handle('pulse:google-logout', async () => {
-  await loginSession().clearStorageData();
-  return { ok: true };
+// Keyboard media keys (play/pause, next, previous). The YouTube player is an
+// iframe, so Windows can route these to it instead of to Pulse; claiming them
+// as hotkeys makes them reliable. Held only while Pulse has a song loaded, so
+// other players keep their keys otherwise.
+const MEDIA_KEYS = { MediaPlayPause: 'toggle', MediaNextTrack: 'next', MediaPreviousTrack: 'prev', MediaStop: 'stop' };
+let mediaKeysOn = false;
+ipcMain.handle('pulse:media-keys', (_e, on) => {
+  if (!!on === mediaKeysOn) return;
+  mediaKeysOn = !!on;
+  for (const [accel, action] of Object.entries(MEDIA_KEYS)) {
+    try {
+      if (!mediaKeysOn) globalShortcut.unregister(accel);
+      else if (!globalShortcut.register(accel, () => win?.webContents.send('pulse:media', action))) {
+        console.warn(`Media key ${accel} is held by another app`);
+      }
+    } catch {
+      /* key unsupported on this platform */
+    }
+  }
 });
+
 ipcMain.handle('pulse:focus-main', () => {
   if (!win) return;
   if (win.isMinimized()) win.restore();
@@ -432,6 +346,7 @@ app.on('window-all-closed', () => app.quit());
 app.on('before-quit', () => {
   void server?.close?.();
 });
+app.on('will-quit', () => globalShortcut.unregisterAll());
 
 app.whenReady().then(async () => {
   // Studio mode's music-reactive light analyses the PC's sound output (the
@@ -458,13 +373,14 @@ app.whenReady().then(async () => {
       .then((sources) => (sources[0] ? callback({ video: sources[0], audio: 'loopback' }) : deny()))
       .catch(deny);
   });
+  // Sign-in was removed: drop any Google session and cookie file an older version left behind.
+  void session.fromPartition('persist:pulse-google').clearStorageData().catch(() => {});
+  rmSync(path.join(root, '.auth'), { recursive: true, force: true });
   const w = createWindow();
   await w.loadURL(splash('Starting up…'));
   try {
     await startServer((msg) => w.loadURL(splash(msg)));
     await w.loadURL(ORIGIN);
-    void refreshAccountSession();
-    setInterval(() => void refreshAccountSession(), 6 * 60 * 60 * 1000);
   } catch (err) {
     console.error(err);
     await w.loadURL(splash(`Couldn't start: ${String(err?.message ?? err).replace(/[<>]/g, '')}`));
